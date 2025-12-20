@@ -1,0 +1,35 @@
+# Параметры данных
+data:
+  sampling_rate: 100  # Гц
+  channels: 64
+  time_window: 1.0    # секунды для анализа
+  
+# Параметры SSA
+ssa:
+  window_size: 100    # L - размер окна
+  n_components: 100   # количество компонентов для анализа
+  grouping_epsilon: 0.5  # ε точность группировки
+  
+# Альфа-ритм
+alpha:
+  frequency_range: [8.0, 13.0]  # Гц
+  expected_shift_open_closed: 1.0  # Ожидаемое смещение
+  
+# Метод оценки частоты
+frequency_estimation:
+  method: "zero_crossing"  # или "extrema"
+  interpolation: "linear"
+  use_median: true
+  
+# Визуализация
+visualization:
+  save_figures: true
+  figure_format: "png"
+  dpi: 300
+  
+# Диагностика
+diagnostics:
+  normal_alpha_freq_range: [8.0, 13.0]
+  min_amplitude_ratio: 1.5
+  max_frequency_variation: 2.0
+

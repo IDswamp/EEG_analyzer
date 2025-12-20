@@ -1,0 +1,12 @@
+{
+  "pythonVersion": "3.13",
+  "pythonPlatform": "Windows",
+  "executable": "C:\\Users\\Vadim\\AppData\\Local\\Programs\\Python\\Python313\\python.exe",
+  "typeCheckingMode": "basic",
+  "reportMissingImports": true,
+  "reportMissingTypeStubs": false,
+  "extraPaths": [
+    "C:\\Users\\Vadim\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages"
+  ]
+}
+
