@@ -406,12 +406,12 @@ class EEGAlphaAnalyzer:
             
             # Оценка нормы
             if comparison['is_normal']:
-                conclusion_text += "✓ РЕЗУЛЬТАТ В НОРМЕ\n"
+                conclusion_text += "РЕЗУЛЬТАТ В НОРМЕ\n"
                 conclusion_text += "- Выраженный альфа-ритм при закрытых глазах\n"
                 conclusion_text += "- Частота в диапазоне 8-13 Гц\n"
                 conclusion_text += "- Усиление при закрытых глазах > 1.5x"
             else:
-                conclusion_text += "⚠ ВОЗМОЖНЫ ОТКЛОНЕНИЯ:\n"
+                conclusion_text += "ВОЗМОЖНЫ ОТКЛОНЕНИЯ:\n"
                 for deviation in comparison['deviations']:
                     conclusion_text += f"- {deviation}\n"
         else:

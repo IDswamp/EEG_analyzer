@@ -23,12 +23,12 @@ def example_analysis():
     
     # Проверка существования файлов
     if not os.path.exists(open_eyes_file):
-        print(f"\n⚠ Файл {open_eyes_file} не найден.")
+        print(f"\nФайл {open_eyes_file} не найден.")
         print("Пожалуйста, укажите правильные пути к файлам данных.")
         return
     
     if not os.path.exists(closed_eyes_file):
-        print(f"\n⚠ Файл {closed_eyes_file} не найден.")
+        print(f"\nФайл {closed_eyes_file} не найден.")
         print("Пожалуйста, укажите правильные пути к файлам данных.")
         return
     
@@ -67,7 +67,7 @@ def example_analysis():
         print(f"  Более точный метод: {comparison['more_accurate'].upper()}")
         
     except Exception as e:
-        print(f"\n❌ Ошибка при выполнении анализа: {e}")
+            print(f"\nОшибка при выполнении анализа: {e}")
         import traceback
         traceback.print_exc()
 

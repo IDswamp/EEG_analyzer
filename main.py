@@ -385,9 +385,9 @@ class EEGCognitiveAnalysis:
                   f"{cognitive_indicators['amplitude_ratio']:.2f}x")
         
         if cognitive_indicators.get('is_normal'):
-            print("\n✓ RESULT IS NORMAL")
+            print("\nRESULT IS NORMAL")
         else:
-            print("\n⚠ POSSIBLE DEVIATIONS:")
+            print("\nPOSSIBLE DEVIATIONS:")
             for deviation in cognitive_indicators.get('deviations', []):
                 print(f"  - {deviation}")
 
