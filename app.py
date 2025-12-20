@@ -21,32 +21,72 @@ from src.utils import ConfigLoader
 # Настройка страницы
 st.set_page_config(
     page_title="EEG Cognitive Analysis",
-    page_icon="🧠",
+    page_icon=None,
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# CSS для улучшения внешнего вида
+# CSS для научного стиля
 st.markdown("""
     <style>
     .main-header {
-        font-size: 2.5rem;
-        font-weight: bold;
-        color: #1f77b4;
+        font-size: 2.2rem;
+        font-weight: 600;
+        color: #2c3e50;
         text-align: center;
         margin-bottom: 2rem;
+        border-bottom: 3px solid #34495e;
+        padding-bottom: 1rem;
+        font-family: 'Georgia', serif;
     }
     .stButton>button {
         width: 100%;
-        background-color: #1f77b4;
+        background-color: #34495e;
         color: white;
-        font-weight: bold;
+        font-weight: 500;
+        border: none;
+        padding: 0.5rem 1rem;
+    }
+    .stButton>button:hover {
+        background-color: #2c3e50;
     }
     .info-box {
-        padding: 1rem;
-        border-radius: 0.5rem;
-        background-color: #f0f2f6;
+        padding: 1.2rem;
+        border-radius: 2px;
+        background-color: #f8f9fa;
+        border-left: 4px solid #34495e;
         margin: 1rem 0;
+        font-size: 0.95rem;
+    }
+    .formula-box {
+        padding: 1.2rem;
+        border-radius: 2px;
+        background-color: #ffffff;
+        border: 1px solid #dee2e6;
+        margin: 1rem 0;
+    }
+    .help-section {
+        padding: 1.5rem;
+        background-color: #ffffff;
+        border: 1px solid #dee2e6;
+        border-radius: 2px;
+        margin: 1rem 0;
+    }
+    .section-title {
+        font-size: 1.4rem;
+        font-weight: 600;
+        color: #2c3e50;
+        margin-top: 1.5rem;
+        margin-bottom: 1rem;
+        border-bottom: 2px solid #ecf0f1;
+        padding-bottom: 0.5rem;
+    }
+    .subsection-title {
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: #34495e;
+        margin-top: 1rem;
+        margin-bottom: 0.5rem;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -200,20 +240,447 @@ class WebEEGAnalyzer:
         return comparison
 
 
+def show_help_section():
+    """Отображение раздела справки с теоретическими данными"""
+    st.markdown('<div class="section-title">Теоретическая справка</div>', unsafe_allow_html=True)
+    
+    # Создаем вкладки для разных разделов справки
+    help_tab1, help_tab2, help_tab3, help_tab4, help_tab5 = st.tabs([
+        "Электроэнцефалография",
+        "Методология анализа",
+        "Математические формулы",
+        "Методы обработки сигналов",
+        "Интерпретация результатов"
+    ])
+    
+    with help_tab1:
+        st.markdown("""
+        ### Электроэнцефалография (ЭЭГ)
+        
+        **Электроэнцефалография (ЭЭГ)** — это метод регистрации электрической активности головного мозга 
+        с помощью электродов, размещенных на поверхности головы.
+        
+        #### Основные характеристики:
+        
+        - **Частота дискретизации**: обычно 100-1000 Гц
+        - **Разрешение**: микровольты (мкВ)
+        - **Количество каналов**: от 1 до 256
+        - **Временное разрешение**: миллисекунды
+        
+        #### Частотные диапазоны ЭЭГ:
+        
+        | Диапазон | Частота (Гц) | Характеристика |
+        |----------|--------------|----------------|
+        | Дельта (δ) | 0.5 - 4 | Глубокий сон, патология |
+        | Тета (θ) | 4 - 8 | Сонливость, медитация |
+        | **Альфа (α)** | **8 - 13** | **Расслабленное бодрствование, закрытые глаза** |
+        | Бета (β) | 13 - 30 | Активное мышление, концентрация |
+        | Гамма (γ) | 30 - 100 | Когнитивная обработка, связь между областями |
+        
+        #### Альфа-ритм
+        
+        **Альфа-ритм** — это доминирующий ритм ЭЭГ в состоянии расслабленного бодрствования с закрытыми глазами.
+        
+        - **Частота**: 8-13 Гц (обычно 9-11 Гц)
+        - **Амплитуда**: 20-60 мкВ
+        - **Локализация**: затылочная и теменная области
+        - **Усиление**: при закрытых глазах
+        - **Ослабление**: при открывании глаз, умственной активности
+        
+        #### Клиническое значение
+        
+        Анализ альфа-ритма используется для:
+        - Оценки функционального состояния мозга
+        - Диагностики неврологических расстройств
+        - Исследования когнитивных процессов
+        - Мониторинга эффективности лечения
+        """)
+    
+    with help_tab2:
+        st.markdown("""
+        ### Методология анализа ЭЭГ
+        
+        Наша система использует комбинированный подход для точного определения когнитивных показателей:
+        
+        #### 1. Предобработка сигнала
+        
+        **Этапы предобработки:**
+        
+        1. **Удаление линейного тренда** — устранение медленных дрейфов
+        2. **Подавление сетевой помехи** — фильтрация 50 Гц (60 Гц в США)
+        3. **Полосовая фильтрация** — выделение диапазона 1-40 Гц
+        4. **Нормализация** — приведение к единому масштабу
+        
+        #### 2. Сингулярный спектральный анализ (SSA)
+        
+        **SSA** — это метод разложения временного ряда на элементарные компоненты без предположений 
+        о периодичности сигнала.
+        
+        **Преимущества SSA:**
+        - Точная оценка частоты без привязки к сетке частот
+        - Разделение сигнала на информативные компоненты
+        - Устойчивость к шуму
+        - Адаптивность к нестационарным сигналам
+        
+        #### 3. Преобразование Фурье (DFT)
+        
+        **Дискретное преобразование Фурье** — классический метод спектрального анализа.
+        
+        **Характеристики:**
+        - Быстрое вычисление (FFT алгоритм)
+        - Четкое разделение частотных компонентов
+        - Ограничение: привязка к сетке частот
+        
+        #### 4. Вейвлет-анализ
+        
+        **Вейвлет-преобразование** — анализ временно-частотных характеристик сигнала.
+        
+        **Применение:**
+        - Определение локализации частотных компонентов во времени
+        - Анализ нестационарных процессов
+        - Выделение кратковременных событий
+        
+        #### 5. Определение когнитивных показателей
+        
+        **Ключевые показатели:**
+        
+        - **Частота альфа-пика** — доминирующая частота в альфа-диапазоне
+        - **Амплитуда альфа-ритма** — мощность сигнала (стандартное отклонение)
+        - **Частотное смещение** — разница частот между состояниями
+        - **Отношение амплитуд** — усиление при закрытых глазах
+        """)
+    
+    with help_tab3:
+        st.markdown("""
+        ### Математические формулы
+        
+        #### 1. Дискретное преобразование Фурье (DFT)
+        
+        Преобразование сигнала из временной области в частотную:
+        
+        $$
+        X(k) = \\sum_{n=0}^{N-1} x(n) e^{-j2\\pi kn/N}
+        $$
+        
+        где:
+        - $x(n)$ — дискретный сигнал
+        - $N$ — количество отсчетов
+        - $k$ — индекс частоты
+        - $X(k)$ — комплексный спектр
+        
+        **Спектр мощности:**
+        
+        $$
+        P(k) = |X(k)|^2
+        $$
+        
+        **Частота:**
+        
+        $$
+        f_k = \\frac{k \\cdot f_s}{N}
+        $$
+        
+        где $f_s$ — частота дискретизации.
+        
+        ---
+        
+        #### 2. Сингулярный спектральный анализ (SSA)
+        
+        **Шаг 1: Вложение (Embedding)**
+        
+        Построение траекторной матрицы $X$ размером $L \\times K$:
+        
+        $$
+        X = \\begin{bmatrix}
+        x_1 & x_2 & \\cdots & x_K \\\\
+        x_2 & x_3 & \\cdots & x_{K+1} \\\\
+        \\vdots & \\vdots & \\ddots & \\vdots \\\\
+        x_L & x_{L+1} & \\cdots & x_N
+        \\end{bmatrix}
+        $$
+        
+        где $K = N - L + 1$, $L$ — размер окна.
+        
+        **Шаг 2: SVD разложение**
+        
+        $$
+        X = U \\Sigma V^T
+        $$
+        
+        где:
+        - $U$ — левые сингулярные векторы ($L \\times L$)
+        - $\\Sigma$ — диагональная матрица сингулярных значений
+        - $V$ — правые сингулярные векторы ($K \\times K$)
+        
+        **Шаг 3: Элементарные компоненты**
+        
+        $$
+        X_i = \\sigma_i \\mathbf{u}_i \\mathbf{v}_i^T
+        $$
+        
+        где $\\sigma_i$ — $i$-е сингулярное значение.
+        
+        **Шаг 4: Восстановление (Hankelization)**
+        
+        Диагональное усреднение для восстановления сигнала:
+        
+        $$
+        \\tilde{x}_j = \\frac{1}{w_j} \\sum_{i+l=j+1} X_{i,l}
+        $$
+        
+        где $w_j$ — количество элементов на диагонали $j$.
+        
+        ---
+        
+        #### 3. Оценка частоты через нули функции
+        
+        **Метод из статьи:**
+        
+        1. Нахождение нулей функции через линейную интерполяцию:
+        
+        $$
+        x_{zero} = i - \\frac{x_i}{x_{i+1} - x_i}
+        $$
+        
+        где $x_i$ и $x_{i+1}$ — точки противоположных знаков.
+        
+        2. Вычисление полупериодов:
+        
+        $$
+        T_{half} = \\frac{x_{zero}^{j+1} - x_{zero}^j}{f_s}
+        $$
+        
+        3. Оценка частоты:
+        
+        $$
+        f = \\frac{1}{2 \\cdot T_{half}}
+        $$
+        
+        4. Использование медианы для устойчивости:
+        
+        $$
+        f_{estimated} = \\text{median}(f_1, f_2, \\ldots, f_n)
+        $$
+        
+        ---
+        
+        #### 4. Группировка компонентов
+        
+        Компоненты группируются, если их частоты отличаются не более чем на $\\varepsilon$:
+        
+        $$
+        |f_i - f_j| \\leq \\varepsilon
+        $$
+        
+        где $\\varepsilon$ — порог группировки (обычно 0.5 Гц).
+        
+        **Суммирование группы:**
+        
+        $$
+        S_{group} = \\sum_{i \\in \\text{group}} C_i
+        $$
+        
+        где $C_i$ — элементарные компоненты группы.
+        
+        ---
+        
+        #### 5. Оценка амплитуды альфа-ритма
+        
+        Амплитуда оценивается через стандартное отклонение:
+        
+        $$
+        A_{\\alpha} = \\sqrt{\\frac{1}{N-1} \\sum_{i=1}^{N} (x_i - \\bar{x})^2}
+        $$
+        
+        где:
+        - $x_i$ — значения альфа-компонента
+        - $\\bar{x}$ — среднее значение
+        - $N$ — количество отсчетов
+        """)
+    
+    with help_tab4:
+        st.markdown("""
+        ### Методы обработки сигналов
+        
+        #### 1. Фильтрация Баттерворта
+        
+        **Полосовой фильтр:**
+        
+        Передаточная функция фильтра Баттерворта $n$-го порядка:
+        
+        $$
+        H(s) = \\frac{1}{1 + (s/s_c)^{2n}}
+        $$
+        
+        где $s_c$ — частота среза.
+        
+        **Нормализованные частоты:**
+        
+        $$
+        f_{norm} = \\frac{f}{f_s/2}
+        $$
+        
+        где $f_s$ — частота дискретизации.
+        
+        ---
+        
+        #### 2. Удаление тренда
+        
+        **Линейный тренд:**
+        
+        $$
+        y = ax + b
+        $$
+        
+        Удаление:
+        
+        $$
+        x_{detrended} = x - (ax + b)
+        $$
+        
+        ---
+        
+        #### 3. Нормализация (Z-score)**
+        
+        $$
+        z = \\frac{x - \\mu}{\\sigma}
+        $$
+        
+        где:
+        - $\\mu$ — среднее значение
+        - $\\sigma$ — стандартное отклонение
+        
+        ---
+        
+        #### 4. Вейвлет Морле
+        
+        **Вейвлет Морле:**
+        
+        $$
+        \\psi(t) = e^{j\\omega_0 t} e^{-t^2/2}
+        $$
+        
+        **Вейвлет-преобразование:**
+        
+        $$
+        W(a, b) = \\frac{1}{\\sqrt{a}} \\int_{-\\infty}^{\\infty} x(t) \\psi^*\\left(\\frac{t-b}{a}\\right) dt
+        $$
+        
+        где:
+        - $a$ — масштаб (соответствует частоте)
+        - $b$ — сдвиг (соответствует времени)
+        - $\\omega_0$ — центральная частота
+        """)
+    
+    with help_tab5:
+        st.markdown("""
+        ### Интерпретация результатов
+        
+        #### Нормальные показатели альфа-ритма
+        
+        | Параметр | Нормальное значение |
+        |----------|---------------------|
+        | Частота (закрытые глаза) | 8-13 Гц |
+        | Частота (открытые глаза) | 8-13 Гц (снижение на 1-2 Гц) |
+        | Амплитуда (закрытые) | 20-60 мкВ |
+        | Отношение амплитуд | > 1.5x |
+        
+        ---
+        
+        #### Критерии оценки
+        
+        **Норма:**
+        - Выраженный альфа-ритм при закрытых глазах
+        - Частота в диапазоне 8-13 Гц
+        - Усиление амплитуды при закрытых глазах > 1.5x
+        - Частотное смещение < 2 Гц
+        
+        **Возможные отклонения:**
+        - Отсутствие выраженного альфа-ритма
+        - Частота вне диапазона 8-13 Гц
+        - Слабое усиление при закрытых глазах (< 1.5x)
+        - Высокое частотное смещение (> 2 Гц)
+        
+        ---
+        
+        #### Сравнение методов
+        
+        **Преимущества SSA:**
+        - Точная оценка частоты без привязки к сетке
+        - Разделение близких частотных компонентов
+        - Устойчивость к шуму
+        
+        **Преимущества Фурье:**
+        - Быстрое вычисление
+        - Четкое разделение частот
+        - Стандартизированный метод
+        
+        **Рекомендация:** Использовать SSA для более точной оценки частоты, 
+        особенно когда требуется высокая точность определения альфа-пика.
+        
+        ---
+        
+        #### Клиническая интерпретация
+        
+        **Низкочастотный альфа-ритм (< 8 Гц):**
+        - Возможная патология
+        - Нарушения сна
+        - Неврологические расстройства
+        
+        **Высокочастотный альфа-ритм (> 13 Гц):**
+        - Возможная патология
+        - Напряжение, стресс
+        - Медикаментозное воздействие
+        
+        **Отсутствие альфа-ритма:**
+        - Нарушение функционального состояния
+        - Патологические изменения
+        - Требуется дополнительное обследование
+        
+        ---
+        
+        #### Формат результатов (из статьи)
+        
+        Результаты выводятся в формате:
+        
+        ```
+        Peak frequency with eyes open is X.XX Hz,
+        and the average amplitude estimated as standard deviation is X.XXe-XX μV.
+        
+        Peak frequency with eyes closed is X.XX Hz,
+        and the average amplitude is X.XXe-XX μV.
+        ```
+        
+        Это позволяет сравнить результаты с опубликованными данными исследований.
+        """)
+
+
 def main():
     """Основная функция веб-приложения"""
     
     # Заголовок
-    st.markdown('<h1 class="main-header">🧠 Анализ ЭЭГ для определения когнитивных показателей</h1>', 
+    st.markdown('<h1 class="main-header">Анализ ЭЭГ для определения когнитивных показателей</h1>', 
                 unsafe_allow_html=True)
     
+    # Главное меню - выбор между анализом и справкой
+    menu_option = st.sidebar.radio(
+        "Навигация",
+        ["Анализ данных", "Теоретическая справка"],
+        index=0
+    )
+    
+    if menu_option == "Теоретическая справка":
+        show_help_section()
+        return
+    
+    # Основной интерфейс анализа
     st.markdown("""
     <div class="info-box">
-    <h3>📋 Инструкция:</h3>
-    <ol>
+    <h3 style="font-weight: 600; color: #2c3e50; margin-bottom: 0.8rem;">Инструкция по использованию:</h3>
+    <ol style="line-height: 1.8;">
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>открытых глазах</strong></li>
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>закрытых глазах</strong></li>
-        <li>Выберите канал для анализа</li>
+        <li>Выберите индекс канала для анализа</li>
         <li>Нажмите кнопку "Начать анализ"</li>
     </ol>
     </div>
@@ -221,46 +688,54 @@ def main():
     
     # Боковая панель для загрузки файлов
     with st.sidebar:
-        st.header("📁 Загрузка данных")
-        
-        st.subheader("Открытые глаза")
-        open_eyes_file = st.file_uploader(
-            "Выберите CSV файл (открытые глаза)",
-            type=['csv'],
-            key='open_eyes'
-        )
-        
-        st.subheader("Закрытые глаза")
-        closed_eyes_file = st.file_uploader(
-            "Выберите CSV файл (закрытые глаза)",
-            type=['csv'],
-            key='closed_eyes'
-        )
-        
-        st.markdown("---")
-        st.subheader("⚙️ Настройки анализа")
-        channel_idx = st.number_input(
-            "Индекс канала для анализа",
-            min_value=0,
-            value=0,
-            help="Выберите номер канала (начиная с 0)"
-        )
-        
-        analyze_button = st.button("🚀 Начать анализ", type="primary", use_container_width=True)
+        if menu_option == "Анализ данных":
+            st.markdown("### Загрузка данных")
+            
+            st.markdown("**Состояние: открытые глаза**")
+            open_eyes_file = st.file_uploader(
+                "CSV файл (открытые глаза)",
+                type=['csv'],
+                key='open_eyes',
+                label_visibility="collapsed"
+            )
+            
+            st.markdown("**Состояние: закрытые глаза**")
+            closed_eyes_file = st.file_uploader(
+                "CSV файл (закрытые глаза)",
+                type=['csv'],
+                key='closed_eyes',
+                label_visibility="collapsed"
+            )
+            
+            st.markdown("---")
+            st.markdown("### Параметры анализа")
+            channel_idx = st.number_input(
+                "Индекс канала",
+                min_value=0,
+                value=0,
+                help="Номер канала для анализа (начиная с 0)"
+            )
+            
+            analyze_button = st.button("Начать анализ", type="primary", use_container_width=True)
+        else:
+            analyze_button = False
+            open_eyes_file = None
+            closed_eyes_file = None
+            channel_idx = 0
     
     # Основная область
-    if open_eyes_file is not None and closed_eyes_file is not None:
+    if menu_option == "Анализ данных" and open_eyes_file is not None and closed_eyes_file is not None:
         # Загрузка данных
         try:
             open_data = pd.read_csv(open_eyes_file)
             closed_data = pd.read_csv(closed_eyes_file)
             
-            st.success(f"✅ Файлы загружены успешно!")
-            st.info(f"📊 Открытые глаза: {len(open_data)} строк, {len(open_data.columns)} колонок | "
-                   f"Закрытые глаза: {len(closed_data)} строк, {len(closed_data.columns)} колонок")
+            st.success("Файлы загружены успешно")
+            st.info(f"Открытые глаза: {len(open_data)} отсчетов, {len(open_data.columns)} каналов | "
+                   f"Закрытые глаза: {len(closed_data)} отсчетов, {len(closed_data.columns)} каналов")
             
             # Показ предпросмотра данных
-            with st.expander("👁️ Предпросмотр данных (первые 5 строк)"):
+            with st.expander("Предпросмотр данных (первые 5 строк)"):
                 col1, col2 = st.columns(2)
                 with col1:
                     st.write("**Открытые глаза:**")
@@ -271,7 +746,7 @@ def main():
             
             # Кнопка анализа
             if analyze_button:
-                with st.spinner("⏳ Выполняется анализ... Это может занять некоторое время."):
+                with st.spinner("Выполняется анализ... Это может занять некоторое время."):
                     # Инициализация анализатора
                     analyzer = WebEEGAnalyzer()
                     
@@ -283,11 +758,11 @@ def main():
                     st.session_state['open_data'] = open_data
                     st.session_state['closed_data'] = closed_data
                     
-                    st.success("✅ Анализ завершен!")
+                    st.success("Анализ завершен")
                     st.rerun()
         
         except Exception as e:
-            st.error(f"❌ Ошибка при загрузке файлов: {e}")
+            st.error(f"Ошибка при загрузке файлов: {e}")
             st.exception(e)
     
     # Отображение результатов
@@ -295,7 +770,7 @@ def main():
         results = st.session_state['analysis_results']
         
         st.markdown("---")
-        st.header("📊 Результаты анализа")
+        st.markdown('<div class="section-title">Результаты анализа</div>', unsafe_allow_html=True)
         
         # Основные показатели
         col1, col2, col3, col4 = st.columns(4)
@@ -331,24 +806,24 @@ def main():
         # Статус
         is_normal = results['cognitive_indicators'].get('is_normal', False)
         if is_normal:
-            st.success("✅ Результат в норме")
+            st.success("Результат в пределах нормы")
         else:
-            st.warning("⚠️ Возможны отклонения")
+            st.warning("Обнаружены возможные отклонения")
             with st.expander("Детали отклонений"):
                 for deviation in results['cognitive_indicators'].get('deviations', []):
                     st.write(f"• {deviation}")
         
         # Вкладки для различных визуализаций
         tab1, tab2, tab3, tab4, tab5 = st.tabs([
-            "📈 Сигналы ЭЭГ", 
-            "🔊 Спектры", 
-            "🧩 SSA Компоненты",
-            "📊 Сравнение методов",
-            "📋 Детальный отчет"
+            "Временные сигналы", 
+            "Спектральный анализ", 
+            "SSA компоненты",
+            "Сравнение методов",
+            "Детальный отчет"
         ])
         
         with tab1:
-            st.subheader("Фрагменты сигналов ЭЭГ (1 секунда)")
+            st.markdown('<div class="subsection-title">Фрагменты сигналов ЭЭГ (1 секунда)</div>', unsafe_allow_html=True)
             
             fig, axes = plt.subplots(2, 1, figsize=(12, 8))
             
@@ -377,7 +852,7 @@ def main():
             plt.close()
         
         with tab2:
-            st.subheader("Амплитудные спектры (0-40 Гц)")
+            st.markdown('<div class="subsection-title">Амплитудные спектры (0-40 Гц)</div>', unsafe_allow_html=True)
             
             col1, col2 = st.columns(2)
             
@@ -426,10 +901,10 @@ def main():
                 plt.close()
         
         with tab3:
-            st.subheader("SSA Компоненты")
+            st.markdown('<div class="subsection-title">SSA Компоненты</div>', unsafe_allow_html=True)
             
             # Сингулярные значения
-            st.write("**Сингулярные значения**")
+            st.markdown("**Сингулярные значения**")
             fig, axes = plt.subplots(1, 2, figsize=(14, 5))
             
             axes[0].plot(results['ssa']['open']['singular_values'][:30], 'o-', markersize=4)
@@ -451,7 +926,7 @@ def main():
             plt.close()
             
             # Элементарные компоненты
-            st.write("**Первые 10 элементарных компонентов**")
+            st.markdown("**Первые 10 элементарных компонентов**")
             n_components_show = min(10, len(results['ssa']['open']['elementary_components']))
             
             fig, axes = plt.subplots(2, 5, figsize=(16, 6))
@@ -484,7 +959,7 @@ def main():
             plt.close()
         
         with tab4:
-            st.subheader("Сравнение методов Фурье и SSA")
+            st.markdown('<div class="subsection-title">Сравнение методов Фурье и SSA</div>', unsafe_allow_html=True)
             
             # Сравнение частот
             fig, axes = plt.subplots(1, 2, figsize=(14, 5))
@@ -529,13 +1004,13 @@ def main():
             st.pyplot(fig)
             plt.close()
             
-            st.info(f"🎯 Более точный метод: **{results['comparison']['more_accurate'].upper()}**")
+            st.info(f"Более точный метод: **{results['comparison']['more_accurate'].upper()}**")
         
         with tab5:
-            st.subheader("Детальный отчет")
+            st.markdown('<div class="subsection-title">Детальный отчет</div>', unsafe_allow_html=True)
             
             # Результаты в формате статьи
-            st.markdown("### Результаты анализа (по методике из статьи)")
+            st.markdown("### Результаты анализа")
             st.markdown("---")
             
             open_freq = results['ssa']['open']['alpha_frequency']
@@ -572,7 +1047,7 @@ def main():
                 st.write(f"- Отношение амплитуд: {amp_ratio:.2f}x" if amp_ratio else "-")
         
         # Кнопка очистки
-        if st.button("🗑️ Очистить результаты", use_container_width=True):
+        if st.button("Очистить результаты", use_container_width=True):
             if 'analysis_results' in st.session_state:
                 del st.session_state['analysis_results']
             if 'open_data' in st.session_state:
@@ -581,8 +1056,8 @@ def main():
                 del st.session_state['closed_data']
             st.rerun()
     
-    else:
-        st.info("👆 Пожалуйста, загрузите CSV файлы в боковой панели для начала анализа.")
+    elif menu_option == "Анализ данных":
+        st.info("Загрузите CSV файлы в боковой панели для начала анализа.")
 
 
 if __name__ == "__main__":
