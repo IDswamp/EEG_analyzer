@@ -88,6 +88,14 @@ st.markdown("""
         margin-top: 1rem;
         margin-bottom: 0.5rem;
     }
+    .error-box {
+        padding: 1rem;
+        border-radius: 2px;
+        background-color: #ffeaea;
+        border-left: 4px solid #dc3545;
+        margin: 1rem 0;
+        font-size: 0.95rem;
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -134,6 +142,17 @@ class WebEEGAnalyzer:
         dict
             Результаты анализа
         """
+        # Проверка корректности индекса канала
+        if channel_idx < 0 or channel_idx >= len(open_data.columns):
+            raise IndexError(f"Индекс канала {channel_idx} находится вне диапазона. "
+                           f"Доступные каналы: 0-{len(open_data.columns)-1}")
+        
+        # Проверка, что оба файла имеют одинаковое количество каналов
+        if len(open_data.columns) != len(closed_data.columns):
+            raise ValueError(f"Количество каналов в файлах не совпадает: "
+                           f"открытые глаза - {len(open_data.columns)}, "
+                           f"закрытые глаза - {len(closed_data.columns)}")
+        
         # Предобработка
         open_signal = self.preprocessor.preprocess_eeg(
             open_data.iloc[:, channel_idx].values
@@ -209,7 +228,9 @@ class WebEEGAnalyzer:
             'comparison': comparison,
             'open_signal': open_signal,
             'closed_signal': closed_signal,
-            'sampling_rate': self.sampling_rate
+            'sampling_rate': self.sampling_rate,
+            'selected_channel': channel_idx,
+            'total_channels': len(open_data.columns)
         }
     
     def _compare_methods(self, fourier_results, ssa_results):
@@ -313,7 +334,7 @@ def show_help_section():
         
         #### 2. Сингулярный спектральный анализ (SSA)
         
-        **SSA** — это метод разложения временного ряда на элементарные компоненты без предположений 
+        **SSA** — это метод разложение временного ряда на элементарные компоненты без предположений 
         о периодичности сигнала.
         
         **Преимущества SSA:**
@@ -655,6 +676,27 @@ def show_help_section():
         """)
 
 
+def read_csv_safely(file_object, max_rows_to_check=5):
+    """
+    Безопасное чтение CSV файла для определения количества колонок
+    """
+    try:
+        # Сбрасываем указатель файла на начало
+        file_object.seek(0)
+        
+        # Читаем первые несколько строк для определения структуры
+        df = pd.read_csv(file_object, nrows=max_rows_to_check)
+        
+        # Сбрасываем указатель файла на начало для последующего использования
+        file_object.seek(0)
+        
+        return df
+    except Exception as e:
+        # Сбрасываем указатель файла на начало даже при ошибке
+        file_object.seek(0)
+        raise e
+
+
 def main():
     """Основная функция веб-приложения"""
     
@@ -709,352 +751,207 @@ def main():
             
             st.markdown("---")
             st.markdown("### Параметры анализа")
-            channel_idx = st.number_input(
-                "Индекс канала",
-                min_value=1,
-                value=1,
-                help="Номер канала для анализа (начиная с 1)"
-            )
+            
+            # Инициализируем переменные для количества каналов
+            open_channels = 0
+            closed_channels = 0
+            max_channel = 0
+            
+            # Если файлы загружены, пытаемся определить количество каналов
+            if open_eyes_file is not None and closed_eyes_file is not None:
+                try:
+                    # Используем безопасное чтение для определения структуры
+                    open_preview = read_csv_safely(open_eyes_file)
+                    open_channels = len(open_preview.columns)
+                    
+                    closed_preview = read_csv_safely(closed_eyes_file)
+                    closed_channels = len(closed_preview.columns)
+                    
+                    # Берем минимальное количество каналов из двух файлов
+                    max_channel = min(open_channels, closed_channels)
+                    
+                    if max_channel > 0:
+                        st.info(f"Доступно каналов: **{max_channel}**\n"
+                               f"(открытые глаза: {open_channels}, закрытые глаза: {closed_channels})")
+                        
+                        # Проверка совпадения количества каналов
+                        if open_channels != closed_channels:
+                            st.warning("⚠️ Количество каналов в файлах не совпадает!")
+                            st.warning(f"Будет использовано минимальное количество: {max_channel}")
+                    
+                except Exception as e:
+                    st.error(f"Ошибка при чтении файлов: {e}")
+                    max_channel = 0
+            elif open_eyes_file is not None:
+                try:
+                    open_preview = read_csv_safely(open_eyes_file)
+                    open_channels = len(open_preview.columns)
+                    max_channel = open_channels
+                    st.info(f"В файле с открытыми глазами: **{open_channels}** каналов")
+                except Exception as e:
+                    st.error(f"Ошибка при чтении файла: {e}")
+            elif closed_eyes_file is not None:
+                try:
+                    closed_preview = read_csv_safely(closed_eyes_file)
+                    closed_channels = len(closed_preview.columns)
+                    max_channel = closed_channels
+                    st.info(f"В файле с закрытыми глазами: **{closed_channels}** каналов")
+                except Exception as e:
+                    st.error(f"Ошибка при чтении файла: {e}")
+            
+            # Создаем числовой ввод с ограниченным диапазоном
+            if max_channel > 0:
+                channel_idx = st.number_input(
+                    "Индекс канала",
+                    min_value=1,
+                    max_value=max_channel,
+                    value=1,
+                    help=f"Номер канала для анализа (от 1 до {max_channel})"
+                )
+            else:
+                channel_idx = st.number_input(
+                    "Индекс канала",
+                    min_value=1,
+                    value=1,
+                    help="Сначала загрузите файлы, чтобы увидеть доступное количество каналов"
+                )
+                channel_idx = 1  # Устанавливаем значение по умолчанию
             
             analyze_button = st.button("Начать анализ", type="primary", use_container_width=True)
         else:
             analyze_button = False
             open_eyes_file = None
             closed_eyes_file = None
-            channel_idx = 0
+            channel_idx = 1
     
     # Основная область
     if menu_option == "Анализ данных" and open_eyes_file is not None and closed_eyes_file is not None:
-        # Загрузка данных
+        # Загрузка данных (сбрасываем указатели файлов)
         try:
+            open_eyes_file.seek(0)
+            closed_eyes_file.seek(0)
+            
             open_data = pd.read_csv(open_eyes_file)
             closed_data = pd.read_csv(closed_eyes_file)
             
-            st.success("Файлы загружены успешно")
-            st.info(f"Открытые глаза: {len(open_data)} отсчетов, {len(open_data.columns)} каналов | "
-                   f"Закрытые глаза: {len(closed_data)} отсчетов, {len(closed_data.columns)} каналов")
+            # Проверка на пустые файлы
+            if len(open_data.columns) == 0:
+                raise ValueError("Файл с открытыми глазами не содержит колонок (пустой или некорректный CSV)")
             
-            # Показ предпросмотра данных
-            with st.expander("Предпросмотр данных (первые 5 строк)"):
+            if len(closed_data.columns) == 0:
+                raise ValueError("Файл с закрытыми глазами не содержит колонок (пустой или некорректный CSV)")
+            
+            # Определяем количество каналов и берем минимальное
+            open_channels = len(open_data.columns)
+            closed_channels = len(closed_data.columns)
+            max_channel = min(open_channels, closed_channels)
+            
+            if max_channel == 0:
+                st.markdown(f"""
+                <div class="error-box">
+                <strong>Ошибка:</strong> В одном из файлов нет колонок!<br>
+                Проверьте формат CSV файлов.
+                </div>
+                """, unsafe_allow_html=True)
+                return
+            
+            # Проверка индекса канала
+            if channel_idx < 1 or channel_idx > max_channel:
+                st.markdown(f"""
+                <div class="error-box">
+                <strong>Ошибка:</strong> Некорректный индекс канала!<br>
+                Вы выбрали канал {channel_idx}, но доступны только каналы от 1 до {max_channel}.<br><br>
+                Пожалуйста, выберите корректный индекс канала.
+                </div>
+                """, unsafe_allow_html=True)
+                return
+            
+            st.success("Файлы загружены успешно")
+            st.info(f"Открытые глаза: {len(open_data)} отсчетов, {open_channels} каналов | "
+                   f"Закрытые глаза: {len(closed_data)} отсчетов, {closed_channels} каналов")
+            
+            # Если количество каналов не совпадает, показываем предупреждение
+            if open_channels != closed_channels:
+                st.warning(f"⚠️ Количество каналов в файлах не совпадает! "
+                          f"Будет проанализировано только {max_channel} каналов.")
+            
+            # Показ предпросмотра данных с информацией о каналах
+            with st.expander("Предпросмотр данных и информация о каналах"):
                 col1, col2 = st.columns(2)
                 with col1:
                     st.write("**Открытые глаза:**")
+                    st.write(f"Каналы (первые 10): {list(open_data.columns[:10])}")
+                    if open_channels > 10:
+                        st.write(f"... и еще {open_channels - 10} каналов")
                     st.dataframe(open_data.head())
                 with col2:
                     st.write("**Закрытые глаза:**")
+                    st.write(f"Каналы (первые 10): {list(closed_data.columns[:10])}")
+                    if closed_channels > 10:
+                        st.write(f"... и еще {closed_channels - 10} каналов")
                     st.dataframe(closed_data.head())
+                
+                st.write(f"**Будет анализироваться канал #{channel_idx}:**")
+                if channel_idx <= len(open_data.columns):
+                    st.write(f"Название канала в файле с открытыми глазами: `{open_data.columns[channel_idx-1]}`")
+                if channel_idx <= len(closed_data.columns):
+                    st.write(f"Название канала в файле с закрытыми глазами: `{closed_data.columns[channel_idx-1]}`")
             
             # Кнопка анализа
             if analyze_button:
                 with st.spinner("Выполняется анализ... Это может занять некоторое время."):
-                    # Инициализация анализатора
-                    analyzer = WebEEGAnalyzer()
+                    try:
+                        # Инициализация анализатора
+                        analyzer = WebEEGAnalyzer()
+                        
+                        # Выполнение анализа (channel_idx-1 для перевода в 0-based индекс)
+                        results = analyzer.analyze_data(open_data, closed_data, channel_idx - 1)
+                        
+                        # Сохранение результатов в session state
+                        st.session_state['analysis_results'] = results
+                        st.session_state['open_data'] = open_data
+                        st.session_state['closed_data'] = closed_data
+                        
+                        st.success("Анализ завершен")
+                        st.rerun()
                     
-                    # Выполнение анализа
-                    results = analyzer.analyze_data(open_data, closed_data, channel_idx - 1)
+                    except IndexError as e:
+                        st.markdown(f"""
+                        <div class="error-box">
+                        <strong>Ошибка индекса канала:</strong><br>
+                        {e}<br><br>
+                        Пожалуйста, выберите корректный индекс канала от 1 до {max_channel}.
+                        </div>
+                        """, unsafe_allow_html=True)
                     
-                    # Сохранение результатов в session state
-                    st.session_state['analysis_results'] = results
-                    st.session_state['open_data'] = open_data
-                    st.session_state['closed_data'] = closed_data
+                    except ValueError as e:
+                        st.markdown(f"""
+                        <div class="error-box">
+                        <strong>Ошибка данных:</strong><br>
+                        {e}
+                        </div>
+                        """, unsafe_allow_html=True)
                     
-                    st.success("Анализ завершен")
-                    st.rerun()
+                    except Exception as e:
+                        st.markdown(f"""
+                        <div class="error-box">
+                        <strong>Ошибка при выполнении анализа:</strong><br>
+                        {str(e)}
+                        </div>
+                        """, unsafe_allow_html=True)
+                        st.exception(e)
         
         except Exception as e:
-            st.error(f"Ошибка при загрузке файлов: {e}")
-            st.exception(e)
-    
-    # Отображение результатов
-    if 'analysis_results' in st.session_state:
-        results = st.session_state['analysis_results']
-        
-        st.markdown("---")
-        st.markdown('<div class="section-title">Результаты анализа</div>', unsafe_allow_html=True)
-        
-        # Основные показатели
-        col1, col2, col3, col4 = st.columns(4)
-        
-        with col1:
-            st.metric(
-                "Альфа-ритм (открытые)",
-                f"{results['ssa']['open']['alpha_frequency']:.2f} Гц" 
-                if results['ssa']['open']['alpha_frequency'] else "N/A"
-            )
-        
-        with col2:
-            st.metric(
-                "Альфа-ритм (закрытые)",
-                f"{results['ssa']['closed']['alpha_frequency']:.2f} Гц"
-                if results['ssa']['closed']['alpha_frequency'] else "N/A"
-            )
-        
-        with col3:
-            freq_shift = results['cognitive_indicators'].get('frequency_shift')
-            st.metric(
-                "Частотное смещение",
-                f"{freq_shift:.2f} Гц" if freq_shift else "N/A"
-            )
-        
-        with col4:
-            amp_ratio = results['cognitive_indicators'].get('amplitude_ratio')
-            st.metric(
-                "Отношение амплитуд",
-                f"{amp_ratio:.2f}x" if amp_ratio else "N/A"
-            )
-        
-        # Статус
-        is_normal = results['cognitive_indicators'].get('is_normal', False)
-        if is_normal:
-            st.success("Результат в пределах нормы")
-        else:
-            st.warning("Обнаружены возможные отклонения")
-            with st.expander("Детали отклонений"):
-                for deviation in results['cognitive_indicators'].get('deviations', []):
-                    st.write(f"• {deviation}")
-        
-        # Вкладки для различных визуализаций
-        tab1, tab2, tab3, tab4, tab5 = st.tabs([
-            "Временные сигналы", 
-            "Спектральный анализ", 
-            "SSA компоненты",
-            "Сравнение методов",
-            "Детальный отчет"
-        ])
-        
-        with tab1:
-            st.markdown('<div class="subsection-title">Фрагменты сигналов ЭЭГ (1 секунда)</div>', unsafe_allow_html=True)
-            
-            fig, axes = plt.subplots(2, 1, figsize=(12, 8))
-            
-            # Открытые глаза
-            open_signal = results['open_signal']
-            sampling_rate = results.get('sampling_rate', 100)
-            time_open = np.arange(min(len(open_signal), 100)) / sampling_rate
-            axes[0].plot(time_open, open_signal[:100], linewidth=2, color='orange')
-            axes[0].set_title('Открытые глаза', fontsize=14, fontweight='bold')
-            axes[0].set_xlabel('Время (с)')
-            axes[0].set_ylabel('Амплитуда (мкВ)')
-            axes[0].grid(True, alpha=0.3)
-            
-            # Закрытые глаза
-            closed_signal = results['closed_signal']
-            sampling_rate = results.get('sampling_rate', 100)
-            time_closed = np.arange(min(len(closed_signal), 100)) / sampling_rate
-            axes[1].plot(time_closed, closed_signal[:100], linewidth=2, color='blue')
-            axes[1].set_title('Закрытые глаза', fontsize=14, fontweight='bold')
-            axes[1].set_xlabel('Время (с)')
-            axes[1].set_ylabel('Амплитуда (мкВ)')
-            axes[1].grid(True, alpha=0.3)
-            
-            plt.tight_layout()
-            st.pyplot(fig)
-            plt.close()
-        
-        with tab2:
-            st.markdown('<div class="subsection-title">Амплитудные спектры (0-40 Гц)</div>', unsafe_allow_html=True)
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.write("**Открытые глаза**")
-                open_freq = results['fourier']['open']['frequencies']
-                open_power = results['fourier']['open']['power_spectrum']
-                mask = (open_freq >= 0) & (open_freq <= 40)
-                
-                fig, ax = plt.subplots(figsize=(10, 6))
-                ax.plot(open_freq[mask], np.sqrt(open_power[mask]), linewidth=2, color='orange')
-                ax.set_xlabel('Частота (Гц)')
-                ax.set_ylabel('Амплитуда')
-                ax.set_title('Открытые глаза')
-                ax.grid(True, alpha=0.3)
-                
-                # Выделение альфа-диапазона
-                alpha_mask = (open_freq >= 8) & (open_freq <= 13) & mask
-                if np.any(alpha_mask):
-                    ax.fill_between(open_freq[alpha_mask], 0, np.sqrt(open_power[alpha_mask]), 
-                                   alpha=0.3, color='yellow', label='Альфа-диапазон')
-                ax.legend()
-                st.pyplot(fig)
-                plt.close()
-            
-            with col2:
-                st.write("**Закрытые глаза**")
-                closed_freq = results['fourier']['closed']['frequencies']
-                closed_power = results['fourier']['closed']['power_spectrum']
-                mask = (closed_freq >= 0) & (closed_freq <= 40)
-                
-                fig, ax = plt.subplots(figsize=(10, 6))
-                ax.plot(closed_freq[mask], np.sqrt(closed_power[mask]), linewidth=2, color='blue')
-                ax.set_xlabel('Частота (Гц)')
-                ax.set_ylabel('Амплитуда')
-                ax.set_title('Закрытые глаза')
-                ax.grid(True, alpha=0.3)
-                
-                # Выделение альфа-диапазона
-                alpha_mask = (closed_freq >= 8) & (closed_freq <= 13) & mask
-                if np.any(alpha_mask):
-                    ax.fill_between(closed_freq[alpha_mask], 0, np.sqrt(closed_power[alpha_mask]), 
-                                   alpha=0.3, color='yellow', label='Альфа-диапазон')
-                ax.legend()
-                st.pyplot(fig)
-                plt.close()
-        
-        with tab3:
-            st.markdown('<div class="subsection-title">SSA Компоненты</div>', unsafe_allow_html=True)
-            
-            # Сингулярные значения
-            st.markdown("**Сингулярные значения**")
-            fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-            
-            axes[0].plot(results['ssa']['open']['singular_values'][:30], 'o-', markersize=4)
-            axes[0].set_title('Открытые глаза')
-            axes[0].set_xlabel('Номер компонента')
-            axes[0].set_ylabel('Сингулярное значение')
-            axes[0].set_yscale('log')
-            axes[0].grid(True, alpha=0.3)
-            
-            axes[1].plot(results['ssa']['closed']['singular_values'][:30], 'o-', markersize=4, color='blue')
-            axes[1].set_title('Закрытые глаза')
-            axes[1].set_xlabel('Номер компонента')
-            axes[1].set_ylabel('Сингулярное значение')
-            axes[1].set_yscale('log')
-            axes[1].grid(True, alpha=0.3)
-            
-            plt.tight_layout()
-            st.pyplot(fig)
-            plt.close()
-            
-            # Элементарные компоненты
-            st.markdown("**Первые 10 элементарных компонентов**")
-            n_components_show = min(10, len(results['ssa']['open']['elementary_components']))
-            
-            fig, axes = plt.subplots(2, 5, figsize=(16, 6))
-            fig.suptitle('Элементарные компоненты SSA', fontsize=14, fontweight='bold')
-            
-            sampling_rate = results.get('sampling_rate', 100)
-            time = np.arange(len(results['ssa']['open']['elementary_components'][0])) / sampling_rate
-            
-            for i in range(n_components_show):
-                row = i // 5
-                col = i % 5
-                
-                # Открытые глаза
-                axes[0, col].plot(time, results['ssa']['open']['elementary_components'][i][:len(time)], 
-                                linewidth=1, color='orange')
-                axes[0, col].set_title(f'Компонент {i+1}')
-                axes[0, col].grid(True, alpha=0.3)
-                
-                # Закрытые глаза
-                axes[1, col].plot(time, results['ssa']['closed']['elementary_components'][i][:len(time)], 
-                                linewidth=1, color='blue')
-                axes[1, col].set_xlabel('Время (с)')
-                axes[1, col].grid(True, alpha=0.3)
-            
-            axes[0, 0].set_ylabel('Открытые', fontweight='bold')
-            axes[1, 0].set_ylabel('Закрытые', fontweight='bold')
-            
-            plt.tight_layout()
-            st.pyplot(fig)
-            plt.close()
-        
-        with tab4:
-            st.markdown('<div class="subsection-title">Сравнение методов Фурье и SSA</div>', unsafe_allow_html=True)
-            
-            # Сравнение частот
-            fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-            
-            conditions = ['Открытые', 'Закрытые']
-            fourier_freqs = [
-                results['fourier']['open']['alpha_frequency'],
-                results['fourier']['closed']['alpha_frequency']
-            ]
-            ssa_freqs = [
-                results['ssa']['open']['alpha_frequency'],
-                results['ssa']['closed']['alpha_frequency']
-            ]
-            
-            x = np.arange(len(conditions))
-            width = 0.35
-            
-            axes[0].bar(x - width/2, fourier_freqs, width, label='Фурье', 
-                       color='steelblue', alpha=0.7)
-            axes[0].bar(x + width/2, ssa_freqs, width, label='SSA', 
-                       color='coral', alpha=0.7)
-            axes[0].set_ylabel('Частота альфа-пика (Гц)')
-            axes[0].set_title('Сравнение частот альфа-ритма')
-            axes[0].set_xticks(x)
-            axes[0].set_xticklabels(conditions)
-            axes[0].legend()
-            axes[0].grid(True, alpha=0.3, axis='y')
-            
-            # Частотное смещение
-            methods = ['Фурье', 'SSA']
-            shifts = [
-                results['comparison']['frequency_shift']['fourier'],
-                results['comparison']['frequency_shift']['ssa']
-            ]
-            
-            axes[1].bar(methods, shifts, color=['steelblue', 'coral'], alpha=0.7)
-            axes[1].set_ylabel('Частотное смещение (Гц)')
-            axes[1].set_title('Смещение частоты между состояниями')
-            axes[1].grid(True, alpha=0.3, axis='y')
-            
-            plt.tight_layout()
-            st.pyplot(fig)
-            plt.close()
-            
-            st.info(f"Более точный метод: **{results['comparison']['more_accurate'].upper()}**")
-        
-        with tab5:
-            st.markdown('<div class="subsection-title">Детальный отчет</div>', unsafe_allow_html=True)
-            
-            # Результаты в формате статьи
-            st.markdown("### Результаты анализа")
-            st.markdown("---")
-            
-            open_freq = results['ssa']['open']['alpha_frequency']
-            open_amp = results['ssa']['open']['alpha_amplitude']
-            closed_freq = results['ssa']['closed']['alpha_frequency']
-            closed_amp = results['ssa']['closed']['alpha_amplitude']
-            
-            if open_freq and open_amp:
-                st.write(f"**Peak frequency with eyes open is {open_freq:.2f} Hz,**")
-                st.write(f"and the average amplitude estimated as standard deviation "
-                        f"is {open_amp:.2e} μV.")
-            
-            if closed_freq and closed_amp:
-                st.write(f"\n**Peak frequency with eyes closed is {closed_freq:.2f} Hz,**")
-                st.write(f"and the average amplitude is {closed_amp:.2e} μV.")
-            
-            st.markdown("---")
-            
-            # Дополнительная информация
-            st.markdown("### Дополнительные показатели")
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.markdown("#### Фурье-анализ")
-                st.write(f"- Альфа-ритм (открытые): {results['fourier']['open']['alpha_frequency']:.2f} Гц")
-                st.write(f"- Альфа-ритм (закрытые): {results['fourier']['closed']['alpha_frequency']:.2f} Гц")
-                st.write(f"- Отношение мощности: {results['fourier']['closed']['alpha_ratio']:.4f}")
-            
-            with col2:
-                st.markdown("#### SSA-анализ")
-                st.write(f"- Альфа-ритм (открытые): {open_freq:.2f} Гц")
-                st.write(f"- Альфа-ритм (закрытые): {closed_freq:.2f} Гц")
-                st.write(f"- Отношение амплитуд: {amp_ratio:.2f}x" if amp_ratio else "-")
-        
-        # Кнопка очистки
-        if st.button("Очистить результаты", use_container_width=True):
-            if 'analysis_results' in st.session_state:
-                del st.session_state['analysis_results']
-            if 'open_data' in st.session_state:
-                del st.session_state['open_data']
-            if 'closed_data' in st.session_state:
-                del st.session_state['closed_data']
-            st.rerun()
+            st.markdown(f"""
+            <div class="error-box">
+            <strong>Ошибка при загрузке файлов:</strong><br>
+            {str(e)}<br><br>
+            Убедитесь, что файлы имеют корректный CSV формат и не пустые.
+            </div>
+            """, unsafe_allow_html=True)
+            # Показываем полную трассировку только в режиме отладки
+            if st.checkbox("Показать детали ошибки"):
+                st.exception(e)
     
     elif menu_option == "Анализ данных":
         st.info("Загрузите CSV файлы в боковой панели для начала анализа.")
@@ -1062,4 +959,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
