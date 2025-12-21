@@ -677,7 +677,7 @@ def main():
     st.markdown("""
     <div class="info-box">
     <h3 style="font-weight: 600; color: #2c3e50; margin-bottom: 0.8rem;">Инструкция по использованию:</h3>
-    <ol style="line-height: 1.8;">
+    <ol style="line-height: 1.8; color: #2c3e50;">
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>открытых глазах</strong></li>
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>закрытых глазах</strong></li>
         <li>Выберите индекс канала для анализа</li>
@@ -711,9 +711,9 @@ def main():
             st.markdown("### Параметры анализа")
             channel_idx = st.number_input(
                 "Индекс канала",
-                min_value=0,
-                value=0,
-                help="Номер канала для анализа (начиная с 0)"
+                min_value=1,
+                value=1,
+                help="Номер канала для анализа (начиная с 1)"
             )
             
             analyze_button = st.button("Начать анализ", type="primary", use_container_width=True)
@@ -751,7 +751,7 @@ def main():
                     analyzer = WebEEGAnalyzer()
                     
                     # Выполнение анализа
-                    results = analyzer.analyze_data(open_data, closed_data, channel_idx)
+                    results = analyzer.analyze_data(open_data, closed_data, channel_idx - 1)
                     
                     # Сохранение результатов в session state
                     st.session_state['analysis_results'] = results
