@@ -6,3 +6,4 @@ scikit-learn>=1.0.0
 pyyaml>=6.0
 pywavelets>=1.2.0
 streamlit>=1.28.0
+seaborn>=0.11.0
