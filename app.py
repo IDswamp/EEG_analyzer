@@ -11,85 +11,19 @@ import seaborn as sns
 import warnings
 warnings.filterwarnings('ignore')
 
-# Импорт модулей анализа
-# Если модули не существуют, создаем заглушки
+# Импорт модулей анализа - теперь БЕЗ заглушек
 try:
     from src.preprocessing import EEGLoader, SignalPreprocessor
     from src.spectral_analysis import FourierAnalyzer, SSAAnalyzer, WaveletAnalyzer
     from src.cognitive_indicators import AlphaRhythmAnalyzer, FrequencyShiftAnalyzer, ComponentGrouper
     from src.visualization import TimeFrequencyPlotter, SSAComponentVisualizer, ComparisonPlotter
     from src.utils import ConfigLoader
-except ImportError:
-    # Если модули не существуют, создаем заглушки с правильными методами
-    st.warning("⚠️ Некоторые модули анализа не найдены. Используются заглушки.")
-    
-    # Создаем простые заглушки для тестирования
-    class DummyClass:
-        def __init__(self, *args, **kwargs):
-            self.singular_values = np.array([])
-            pass
-        
-        def preprocess_eeg(self, signal):
-            """Заглушка для предобработки ЭЭГ"""
-            return np.array(signal)
-        
-        def analyze_signal(self, signal):
-            """Заглушка для анализа сигнала"""
-            return {
-                'alpha_frequency': 10.0,
-                'frequencies': np.linspace(0, 40, 200),
-                'power_spectrum': np.random.rand(200),
-                'alpha_ratio': 1.0
-            }
-        
-        def decompose(self, signal, n_components):
-            """Заглушка для разложения"""
-            return [np.random.randn(len(signal)) for _ in range(n_components)]
-        
-        def estimate_frequencies(self, components, method, use_median):
-            """Заглушка для оценки частот"""
-            return [10.0] * len(components)
-        
-        def group_components(self, components, frequencies, epsilon):
-            """Заглушка для группировки компонентов"""
-            return {0: [0, 1]}
-        
-        def sum_grouped_components(self, components, indices):
-            """Заглушка для суммирования компонентов"""
-            return np.sum([components[i] for i in indices], axis=0)
-        
-        def detect_alpha_peak_ssa(self, components, frequencies, grouped_components, group_frequencies):
-            """Заглушка для обнаружения альфа-пика"""
-            return {
-                'alpha_frequency': 10.0,
-                'alpha_amplitude': 1.0
-            }
-        
-        def assess_cognitive_indicators(self, closed_results, open_results):
-            """Заглушка для оценки когнитивных показателей"""
-            return {
-                'frequency_shift': 0.5,
-                'amplitude_ratio': 1.5,
-                'is_normal': True,
-                'deviations': []
-            }
-        
-        def __call__(self, *args, **kwargs):
-            return None
-    
-    # Инициализируем заглушки с нужными методами
-    EEGLoader = DummyClass
-    SignalPreprocessor = DummyClass
-    FourierAnalyzer = DummyClass
-    SSAAnalyzer = DummyClass
-    WaveletAnalyzer = DummyClass
-    AlphaRhythmAnalyzer = DummyClass
-    FrequencyShiftAnalyzer = DummyClass
-    ComponentGrouper = DummyClass
-    TimeFrequencyPlotter = DummyClass
-    SSAComponentVisualizer = DummyClass
-    ComparisonPlotter = DummyClass
-    ConfigLoader = DummyClass
+    MODULES_AVAILABLE = True
+except ImportError as e:
+    MODULES_AVAILABLE = False
+    st.error(f"❌ Ошибка импорта модулей анализа: {e}")
+    st.error("Убедитесь, что все модули из папки 'src' доступны.")
+    st.stop()
 
 # Настройка страницы
 st.set_page_config(
@@ -99,7 +33,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# CSS для научного стиля (включая .warning-box который вы добавили)
+# CSS для научного стиля
 st.markdown("""
     <style>
     .main-header {
@@ -227,7 +161,7 @@ class WebEEGAnalyzer:
         closed_data : pd.DataFrame
             Данные с закрытыми глазами
         channel_idx : int
-            Индекс канала для анализа
+            Индекс канала для анализа (0-based)
             
         Returns:
         --------
@@ -238,10 +172,6 @@ class WebEEGAnalyzer:
         if channel_idx < 0 or channel_idx >= len(open_data.columns):
             raise IndexError(f"Индекс канала {channel_idx} находится вне диапазона. "
                            f"Доступные каналы: 0-{len(open_data.columns)-1}")
-        
-        # Для тестирования создаем простые результаты
-        if hasattr(self.preprocessor, '__class__') and self.preprocessor.__class__.__name__ == 'DummyClass':
-            return self._create_dummy_results(open_data, closed_data, channel_idx)
         
         # Предобработка
         open_signal = self.preprocessor.preprocess_eeg(
@@ -323,66 +253,9 @@ class WebEEGAnalyzer:
             'channel_name': open_data.columns[channel_idx] if channel_idx < len(open_data.columns) else f"Channel_{channel_idx}"
         }
     
-    def _create_dummy_results(self, open_data, closed_data, channel_idx):
-        """Создание тестовых результатов для демонстрации"""
-        # Генерируем случайные данные для тестирования
-        np.random.seed(42)
-        
-        n_samples = min(len(open_data), len(closed_data), 1000)
-        open_signal = np.random.randn(n_samples) * 0.1 + np.sin(2 * np.pi * 10 * np.arange(n_samples) / 100)
-        closed_signal = np.random.randn(n_samples) * 0.05 + np.sin(2 * np.pi * 9 * np.arange(n_samples) / 100) * 1.5
-        
-        freq_range = np.linspace(0, 40, 200)
-        
-        return {
-            'fourier': {
-                'open': {
-                    'alpha_frequency': 10.2,
-                    'frequencies': freq_range,
-                    'power_spectrum': np.exp(-(freq_range - 10.2)**2 / 5) * 100,
-                    'alpha_ratio': 0.8
-                },
-                'closed': {
-                    'alpha_frequency': 9.8,
-                    'frequencies': freq_range,
-                    'power_spectrum': np.exp(-(freq_range - 9.8)**2 / 4) * 200,
-                    'alpha_ratio': 1.2
-                }
-            },
-            'ssa': {
-                'open': {
-                    'alpha_frequency': 10.1,
-                    'alpha_amplitude': 0.15,
-                    'singular_values': np.exp(-np.arange(30)/10) * 100,
-                    'elementary_components': [np.sin(2*np.pi*i*np.arange(100)/100) for i in range(1, 11)]
-                },
-                'closed': {
-                    'alpha_frequency': 9.7,
-                    'alpha_amplitude': 0.25,
-                    'singular_values': np.exp(-np.arange(30)/8) * 150,
-                    'elementary_components': [np.sin(2*np.pi*i*np.arange(100)/100) for i in range(1, 11)]
-                }
-            },
-            'cognitive_indicators': {
-                'frequency_shift': 0.4,
-                'amplitude_ratio': 1.67,
-                'is_normal': True,
-                'deviations': []
-            },
-            'comparison': {
-                'frequency_shift': {'fourier': 0.4, 'ssa': 0.4},
-                'more_accurate': 'ssa'
-            },
-            'open_signal': open_signal,
-            'closed_signal': closed_signal,
-            'sampling_rate': 100,
-            'selected_channel': channel_idx,
-            'channel_name': open_data.columns[channel_idx] if channel_idx < len(open_data.columns) else f"Channel_{channel_idx}"
-        }
-    
-    def analyze_all_channels(self, open_data, closed_data, max_channels=None):
+    def analyze_channels_range(self, open_data, closed_data, start_channel=0, end_channel=None):
         """
-        Полный анализ всех каналов ЭЭГ
+        Анализ диапазона каналов ЭЭГ
         
         Parameters:
         -----------
@@ -390,23 +263,29 @@ class WebEEGAnalyzer:
             Данные с открытыми глазами
         closed_data : pd.DataFrame
             Данные с закрытыми глазами
-        max_channels : int, optional
-            Максимальное количество каналов для анализа (для ускорения)
+        start_channel : int
+            Начальный канал (включительно, 0-based)
+        end_channel : int, optional
+            Конечный канал (не включается, 0-based). Если None, то до конца
             
         Returns:
         --------
         dict
-            Результаты анализа всех каналов
+            Результаты анализа всех каналов в диапазоне
         """
-        # Проверка совпадения количества каналов
-        if len(open_data.columns) != len(closed_data.columns):
-            raise ValueError(f"Количество каналов в файлах не совпадает: "
-                           f"открытые глаза - {len(open_data.columns)}, "
-                           f"закрытые глаза - {len(closed_data.columns)}")
+        if end_channel is None:
+            end_channel = min(len(open_data.columns), len(closed_data.columns))
         
-        total_channels = min(len(open_data.columns), len(closed_data.columns))
-        if max_channels and max_channels < total_channels:
-            total_channels = max_channels
+        # Проверка корректности диапазона
+        if start_channel < 0 or start_channel >= len(open_data.columns):
+            raise IndexError(f"Начальный канал {start_channel} находится вне диапазона. "
+                           f"Доступные каналы: 0-{len(open_data.columns)-1}")
+        
+        if end_channel <= start_channel:
+            raise ValueError(f"Конечный канал ({end_channel}) должен быть больше начального ({start_channel})")
+        
+        if end_channel > len(open_data.columns):
+            end_channel = len(open_data.columns)
         
         results_by_channel = []
         summary_stats = {
@@ -416,30 +295,37 @@ class WebEEGAnalyzer:
             'frequency_shifts': [],
             'amplitude_ratios': [],
             'is_normal': [],
-            'channel_names': []
+            'channel_names': [],
+            'original_indices': []  # Сохраняем оригинальные индексы
         }
         
         progress_bar = st.progress(0)
         status_text = st.empty()
         
-        for i in range(total_channels):
+        total_channels = end_channel - start_channel
+        
+        for i in range(start_channel, end_channel):
+            channel_idx = i
             channel_name = open_data.columns[i] if i < len(open_data.columns) else f"Channel_{i}"
-            status_text.text(f"Анализ канала {i+1}/{total_channels}: {channel_name}")
+            
+            current_progress = (i - start_channel + 1) / total_channels
+            status_text.text(f"Анализ канала {i+1-start_channel}/{total_channels}: {channel_name} (исходный индекс: {i+1})")
             
             try:
                 # Анализ одного канала
-                result = self.analyze_single_channel(open_data, closed_data, i)
+                result = self.analyze_single_channel(open_data, closed_data, channel_idx)
                 
                 # Сохраняем результаты
                 results_by_channel.append({
-                    'channel_idx': i,
+                    'channel_idx': channel_idx,
                     'channel_name': channel_name,
                     'result': result
                 })
                 
                 # Собираем статистику
-                summary_stats['channels'].append(i)
+                summary_stats['channels'].append(channel_idx)
                 summary_stats['channel_names'].append(channel_name)
+                summary_stats['original_indices'].append(i + 1)  # 1-based индекс для пользователя
                 
                 open_freq = result['ssa']['open']['alpha_frequency']
                 closed_freq = result['ssa']['closed']['alpha_frequency']
@@ -447,26 +333,27 @@ class WebEEGAnalyzer:
                 amp_ratio = result['cognitive_indicators'].get('amplitude_ratio')
                 is_normal = result['cognitive_indicators'].get('is_normal', False)
                 
-                if open_freq:
+                if open_freq is not None:
                     summary_stats['open_frequencies'].append(open_freq)
-                if closed_freq:
+                if closed_freq is not None:
                     summary_stats['closed_frequencies'].append(closed_freq)
-                if freq_shift:
+                if freq_shift is not None:
                     summary_stats['frequency_shifts'].append(freq_shift)
-                if amp_ratio:
+                if amp_ratio is not None:
                     summary_stats['amplitude_ratios'].append(amp_ratio)
                 
                 summary_stats['is_normal'].append(is_normal)
                 
             except Exception as e:
-                st.warning(f"Ошибка при анализе канала {i} ({channel_name}): {str(e)}")
+                st.warning(f"Ошибка при анализе канала {i+1} ({channel_name}): {str(e)}")
                 results_by_channel.append({
-                    'channel_idx': i,
+                    'channel_idx': channel_idx,
                     'channel_name': channel_name,
                     'error': str(e)
                 })
+                summary_stats['original_indices'].append(i + 1)
             
-            progress_bar.progress((i + 1) / total_channels)
+            progress_bar.progress(current_progress)
         
         progress_bar.empty()
         status_text.empty()
@@ -479,7 +366,9 @@ class WebEEGAnalyzer:
             'summary_stats': summary_stats,
             'overall_stats': overall_stats,
             'total_channels_analyzed': total_channels,
-            'successful_channels': len([r for r in results_by_channel if 'result' in r])
+            'successful_channels': len([r for r in results_by_channel if 'result' in r]),
+            'start_channel': start_channel,
+            'end_channel': end_channel
         }
     
     def _calculate_overall_statistics(self, summary_stats):
@@ -910,35 +799,6 @@ def show_help_section():
         - Высокая согласованность между каналами
         - Плавное градиентное распределение амплитуд
         - Симметрия между левым и правым полушариями
-        
-        ---
-        
-        #### Сравнение методов анализа
-        
-        **Одноканальный анализ**
-        
-        **Преимущества:**
-        - Быстрое выполнение
-        - Простота интерпретации
-        - Подходит для скрининга
-        
-        **Недостатки:**
-        - Ограниченная информация
-        - Риск пропуска патологии в других областях
-        - Зависимость от выбора канала
-        
-        **Многоканальный анализ**
-        
-        **Преимущества:**
-        - Полная картина активности мозга
-        - Выявление пространственных паттернов
-        - Более надежная статистика
-        - Обнаружение асимметрий
-        
-        **Недостатки:**
-        - Более длительное время анализа
-        - Больший объем данных для интерпретации
-        - Требует больше вычислительных ресурсов
         """)
 
 
@@ -963,8 +823,8 @@ def read_csv_safely(file_object, max_rows_to_check=5):
         raise e
 
 
-def visualize_all_channels_results(results):
-    """Визуализация результатов многоканального анализа"""
+def visualize_channels_range_results(results):
+    """Визуализация результатов анализа диапазона каналов"""
     
     # Основные метрики
     col1, col2, col3, col4 = st.columns(4)
@@ -1047,9 +907,8 @@ def visualize_all_channels_results(results):
             # Боксплоты
             fig, ax = plt.subplots(figsize=(10, 6))
             data = [open_freqs, closed_freqs]
-            labels_list = ['Открытые глаза', 'Закрытые глаза']  # Исправлено: было 'labels', стало 'labels_list'
+            labels_list = ['Открытые глаза', 'Закрытые глаза']
             
-            # Исправлено: передача данных и меток
             box_plot = ax.boxplot(data, labels=labels_list, patch_artist=True)
             
             # Цвета для боксплотов
@@ -1078,33 +937,31 @@ def visualize_all_channels_results(results):
         channel_names = results['summary_stats'].get('channel_names', [])
         open_freqs = results['summary_stats'].get('open_frequencies', [])
         closed_freqs = results['summary_stats'].get('closed_frequencies', [])
+        original_indices = results['summary_stats'].get('original_indices', [])
         
         if len(channel_names) > 0 and len(open_freqs) > 0:
             # Создаем DataFrame для визуализации
             df_heatmap = pd.DataFrame({
                 'Канал': channel_names[:len(open_freqs)],
+                'Оригинальный индекс': original_indices[:len(open_freqs)],
                 'Частота_открытые': open_freqs,
                 'Частота_закрытые': closed_freqs[:len(open_freqs)] if len(closed_freqs) >= len(open_freqs) else open_freqs
             })
             
-            try:
-                # Сортируем каналы для лучшей визуализации
-                df_heatmap['Номер'] = df_heatmap['Канал'].str.extract(r'(\d+)').astype(float)
-                df_heatmap = df_heatmap.sort_values('Номер')
-            except:
-                # Если не удалось извлечь номера, сортируем по имени
-                df_heatmap = df_heatmap.sort_values('Канал')
+            # Сортируем по оригинальным индексам
+            df_heatmap = df_heatmap.sort_values('Оригинальный индекс')
             
             fig, axes = plt.subplots(2, 1, figsize=(12, 10))
             
             # График частот по каналам (открытые)
+            x_labels = [f"{idx}\n({name})" for idx, name in zip(df_heatmap['Оригинальный индекс'], df_heatmap['Канал'])]
             axes[0].bar(range(len(df_heatmap)), df_heatmap['Частота_открытые'], 
                        color='orange', alpha=0.7, label='Открытые глаза')
-            axes[0].set_xlabel('Канал')
+            axes[0].set_xlabel('Канал (индекс и название)')
             axes[0].set_ylabel('Частота (Гц)')
             axes[0].set_title('Частота альфа-ритма по каналам (открытые глаза)')
             axes[0].set_xticks(range(len(df_heatmap)))
-            axes[0].set_xticklabels(df_heatmap['Канал'], rotation=45)
+            axes[0].set_xticklabels(x_labels, rotation=45, ha='right', fontsize=9)
             axes[0].axhline(y=8, color='red', linestyle='--', alpha=0.5)
             axes[0].axhline(y=13, color='red', linestyle='--', alpha=0.5)
             axes[0].legend()
@@ -1113,11 +970,11 @@ def visualize_all_channels_results(results):
             # График частот по каналам (закрытые)
             axes[1].bar(range(len(df_heatmap)), df_heatmap['Частота_закрытые'], 
                        color='blue', alpha=0.7, label='Закрытые глаза')
-            axes[1].set_xlabel('Канал')
+            axes[1].set_xlabel('Канал (индекс и название)')
             axes[1].set_ylabel('Частота (Гц)')
             axes[1].set_title('Частота альфа-ритма по каналам (закрытые глаза)')
             axes[1].set_xticks(range(len(df_heatmap)))
-            axes[1].set_xticklabels(df_heatmap['Канал'], rotation=45)
+            axes[1].set_xticklabels(x_labels, rotation=45, ha='right', fontsize=9)
             axes[1].axhline(y=8, color='red', linestyle='--', alpha=0.5)
             axes[1].axhline(y=13, color='red', linestyle='--', alpha=0.5)
             axes[1].legend()
@@ -1171,10 +1028,10 @@ def visualize_all_channels_results(results):
             # Линейный график изменений
             if len(open_freqs) > 1:
                 fig, ax = plt.subplots(figsize=(12, 6))
-                channels = range(1, len(open_freqs) + 1)
+                channels = results['summary_stats'].get('original_indices', range(1, len(open_freqs) + 1))
                 ax.plot(channels, open_freqs, 'o-', label='Открытые глаза', color='orange', markersize=5)
                 ax.plot(channels, closed_freqs, 'o-', label='Закрытые глаза', color='blue', markersize=5)
-                ax.set_xlabel('Номер канала')
+                ax.set_xlabel('Номер канала (оригинальный)')
                 ax.set_ylabel('Частота (Гц)')
                 ax.set_title('Изменение частоты альфа-ритма по каналам')
                 ax.legend()
@@ -1191,6 +1048,8 @@ def visualize_all_channels_results(results):
         # Создаем таблицу с результатами
         data = []
         for i, channel_result in enumerate(results['results_by_channel']):
+            original_idx = results['summary_stats']['original_indices'][i] if i < len(results['summary_stats']['original_indices']) else i + 1
+            
             if 'result' in channel_result:
                 result = channel_result['result']
                 channel_name = channel_result['channel_name']
@@ -1202,18 +1061,18 @@ def visualize_all_channels_results(results):
                 is_normal = result['cognitive_indicators'].get('is_normal', False)
                 
                 data.append({
+                    'Оригинальный индекс': original_idx,
                     'Канал': channel_name,
-                    'Индекс': i + 1,
-                    'Частота (откр)': f"{open_freq:.2f}" if open_freq else "N/A",
-                    'Частота (закр)': f"{closed_freq:.2f}" if closed_freq else "N/A",
-                    'Смещение': f"{freq_shift:.2f}" if freq_shift else "N/A",
-                    'Отношение амплитуд': f"{amp_ratio:.2f}x" if amp_ratio else "N/A",
+                    'Частота (откр)': f"{open_freq:.2f}" if open_freq is not None else "N/A",
+                    'Частота (закр)': f"{closed_freq:.2f}" if closed_freq is not None else "N/A",
+                    'Смещение': f"{freq_shift:.2f}" if freq_shift is not None else "N/A",
+                    'Отношение амплитуд': f"{amp_ratio:.2f}x" if amp_ratio is not None else "N/A",
                     'Статус': '✅ НОРМА' if is_normal else '⚠️ ОТКЛОНЕНИЕ'
                 })
             else:
                 data.append({
+                    'Оригинальный индекс': original_idx,
                     'Канал': channel_result['channel_name'],
-                    'Индекс': i + 1,
                     'Частота (откр)': "ОШИБКА",
                     'Частота (закр)': "ОШИБКА",
                     'Смещение': "ОШИБКА",
@@ -1222,7 +1081,9 @@ def visualize_all_channels_results(results):
                 })
         
         if data:
+            # Сортируем по оригинальному индексу
             df_results = pd.DataFrame(data)
+            df_results = df_results.sort_values('Оригинальный индекс')
             st.dataframe(df_results, use_container_width=True)
             
             # Экспорт результатов
@@ -1230,7 +1091,7 @@ def visualize_all_channels_results(results):
             st.download_button(
                 label="Скачать результаты как CSV",
                 data=csv,
-                file_name="eeg_all_channels_results.csv",
+                file_name="eeg_channels_results.csv",
                 mime="text/csv",
             )
         else:
@@ -1333,8 +1194,7 @@ def main():
     <ol style="line-height: 1.8; color: #2c3e50;">
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>открытых глазах</strong></li>
         <li>Загрузите CSV файл с данными ЭЭГ при <strong>закрытых глазах</strong></li>
-        <li>Выберите тип анализа: одноканальный или многоканальный</li>
-        <li>Настройте параметры анализа</li>
+        <li>Выберите диапазон каналов для анализа</li>
         <li>Нажмите кнопку "Начать анализ"</li>
     </ol>
     </div>
@@ -1363,13 +1223,6 @@ def main():
             
             st.markdown("---")
             st.markdown("### Параметры анализа")
-            
-            # Выбор типа анализа
-            analysis_type = st.radio(
-                "Тип анализа:",
-                ["Одноканальный анализ", "Полный многоканальный анализ"],
-                index=0
-            )
             
             # Инициализируем переменные для количества каналов
             open_channels = 0
@@ -1418,52 +1271,42 @@ def main():
                 except Exception as e:
                     st.error(f"Ошибка при чтении файла: {e}")
             
-            # Параметры в зависимости от типа анализа
-            if analysis_type == "Одноканальный анализ":
-                if max_channel > 0:
-                    channel_idx = st.number_input(
-                        "Индекс канала",
-                        min_value=1,
-                        max_value=max_channel,
-                        value=1,
-                        help=f"Номер канала для анализа (от 1 до {max_channel})"
-                    )
+            # Единственный вариант - анализ диапазона каналов
+            if max_channel > 0:
+                st.info(f"Выберите диапазон каналов для анализа (от 1 до {max_channel}):")
+                
+                # Используем range slider с двумя ручками
+                channel_range = st.slider(
+                    "Диапазон каналов",
+                    min_value=1,
+                    max_value=max_channel,
+                    value=(1, min(max_channel, 10)),  # Кортеж для диапазона
+                    help="Перемещайте обе ручки для выбора диапазона каналов"
+                )
+                
+                start_channel, end_channel = channel_range
+                
+                # Проверяем, что диапазон минимум 1 канал
+                if end_channel - start_channel < 0:
+                    st.error("Диапазон должен содержать минимум 1 канал!")
+                    st.info("Раздвиньте ползунки так, чтобы между ними был хотя бы 1 канал")
+                    channel_range_valid = False
                 else:
-                    channel_idx = st.number_input(
-                        "Индекс канала",
-                        min_value=1,
-                        value=1,
-                        help="Сначала загрузите файлы, чтобы увидеть доступное количество каналов"
-                    )
-                    channel_idx = 1
+                    channel_range_valid = True
+                    channels_to_analyze = end_channel - start_channel + 1
+                    st.success(f"Будут проанализированы каналы с {start_channel} по {end_channel} (всего {channels_to_analyze} каналов)")
             else:
-                # Для многоканального анализа
-                if max_channel > 0:
-                    st.info(f"Максимальное количество каналов для анализа: **{max_channel}** каналов")
-                    if max_channel > 32:
-                        st.warning("⚠️ Многоканальный анализ может занять значительное время")
-                        
-                        max_channels_analysis = st.slider(
-                            "Максимальное количество каналов для анализа",
-                            min_value=1,
-                            max_value=min(max_channel, 64),
-                            value=min(max_channel, 32),
-                            help="Ограничьте количество каналов для ускорения анализа"
-                        )
-                    else:
-                        max_channels_analysis = max_channel
-                else:
-                    max_channels_analysis = 0
-                    st.warning("Сначала загрузите файлы")
+                channel_range = (1, 1)
+                channel_range_valid = False
+                st.warning("Сначала загрузите файлы")
             
             analyze_button = st.button("Начать анализ", type="primary", use_container_width=True)
         else:
             analyze_button = False
             open_eyes_file = None
             closed_eyes_file = None
-            channel_idx = 1
-            analysis_type = "Одноканальный анализ"
-            max_channels_analysis = 0
+            channel_range = (1, 1)
+            channel_range_valid = False
     
     # Основная область
     if menu_option == "Анализ данных" and open_eyes_file is not None and closed_eyes_file is not None:
@@ -1496,17 +1339,17 @@ def main():
                 """, unsafe_allow_html=True)
                 return
             
-            # Проверка индекса канала для одноканального анализа
-            if analysis_type == "Одноканальный анализ":
-                if channel_idx < 1 or channel_idx > max_channel:
-                    st.markdown(f"""
-                    <div class="error-box">
-                    <strong>Ошибка:</strong> Некорректный индекс канала!<br>
-                    Вы выбрали канал {channel_idx}, но доступны только каналы от 1 до {max_channel}.<br><br>
-                    Пожалуйста, выберите корректный индекс канала.
-                    </div>
-                    """, unsafe_allow_html=True)
-                    return
+            # Проверка валидности диапазона
+            if not channel_range_valid:
+                st.error("Некорректный диапазон каналов! Убедитесь, что выбран хотя бы 1 канал.")
+                return
+            
+            start_channel, end_channel = channel_range
+            
+            # Проверка, что выбранные каналы существуют
+            if start_channel < 1 or start_channel > max_channel or end_channel > max_channel:
+                st.error(f"Выбранные каналы вне допустимого диапазона (1-{max_channel})!")
+                return
             
             st.success("Файлы загружены успешно")
             st.info(f"Открытые глаза: {len(open_data)} отсчетов, {open_channels} каналов | "
@@ -1518,7 +1361,7 @@ def main():
                           f"Будет проанализировано только {max_channel} каналов.")
             
             # Показ предпросмотра данных
-            with st.expander("Предпросмотр данных и информация о каналам"):
+            with st.expander("Предпросмотр данных и информация о каналах"):
                 col1, col2 = st.columns(2)
                 with col1:
                     st.write("**Открытые глаза:**")
@@ -1533,12 +1376,17 @@ def main():
                         st.write(f"... и еще {closed_channels - 10} каналов")
                     st.dataframe(closed_data.head())
                 
-                if analysis_type == "Одноканальный анализ":
-                    st.write(f"**Будет анализироваться канал #{channel_idx}:**")
-                    if channel_idx <= len(open_data.columns):
-                        st.write(f"Название канала: `{open_data.columns[channel_idx-1]}`")
-                else:
-                    st.write(f"**Будет проанализировано {min(max_channel, max_channels_analysis)} каналов**")
+                st.write(f"**Будут проанализированы каналы с {start_channel} по {end_channel}:**")
+                
+                channel_names = []
+                for i in range(start_channel, end_channel + 1):
+                    if i <= len(open_data.columns):
+                        channel_names.append(f"{i}: {open_data.columns[i-1]}")
+                
+                if channel_names:
+                    st.write("Названия каналов:")
+                    for name in channel_names:
+                        st.write(f"- {name}")
             
             # Кнопка анализа
             if analyze_button:
@@ -1547,40 +1395,30 @@ def main():
                         # Инициализация анализатора
                         analyzer = WebEEGAnalyzer()
                         
-                        if analysis_type == "Одноканальный анализ":
-                            # Выполнение одноканального анализа
-                            results = analyzer.analyze_single_channel(open_data, closed_data, channel_idx - 1)
-                            
-                            # Сохранение результатов в session state
-                            st.session_state['analysis_results'] = results
-                            st.session_state['analysis_type'] = 'single'
-                            st.session_state['channel_idx'] = channel_idx
-                            st.session_state['open_data'] = open_data
-                            st.session_state['closed_data'] = closed_data
-                            
-                            st.success("Анализ завершен")
-                            st.rerun()
+                        # Выполнение анализа диапазона каналов
+                        results = analyzer.analyze_channels_range(
+                            open_data, 
+                            closed_data, 
+                            start_channel - 1,  # Переводим в 0-based индекс
+                            end_channel  # Уже правильный индекс (не включается)
+                        )
                         
-                        else:
-                            # Выполнение многоканального анализа
-                            max_channels = min(max_channel, max_channels_analysis)
-                            results = analyzer.analyze_all_channels(open_data, closed_data, max_channels)
-                            
-                            # Сохранение результатов в session state
-                            st.session_state['analysis_results'] = results
-                            st.session_state['analysis_type'] = 'all'
-                            st.session_state['open_data'] = open_data
-                            st.session_state['closed_data'] = closed_data
-                            
-                            st.success(f"Многоканальный анализ завершен! Проанализировано {results['successful_channels']} из {results['total_channels_analyzed']} каналов.")
-                            st.rerun()
+                        # Сохранение результатов в session state
+                        st.session_state['analysis_results'] = results
+                        st.session_state['analysis_type'] = 'range'
+                        st.session_state['channel_range'] = channel_range
+                        st.session_state['open_data'] = open_data
+                        st.session_state['closed_data'] = closed_data
+                        
+                        st.success(f"Анализ завершен! Проанализировано {results['successful_channels']} из {results['total_channels_analyzed']} каналов.")
+                        st.rerun()
                     
                     except IndexError as e:
                         st.markdown(f"""
                         <div class="error-box">
                         <strong>Ошибка индекса канала:</strong><br>
                         {e}<br><br>
-                        Пожалуйста, выберите корректный индекс канала от 1 до {max_channel}.
+                        Пожалуйста, выберите корректный диапазон каналов от 1 до {max_channel}.
                         </div>
                         """, unsafe_allow_html=True)
                     
@@ -1616,362 +1454,20 @@ def main():
     # Отображение результатов
     if 'analysis_results' in st.session_state:
         results = st.session_state['analysis_results']
-        analysis_type = st.session_state.get('analysis_type', 'single')
+        analysis_type = st.session_state.get('analysis_type', 'range')
         
         st.markdown("---")
         st.markdown('<div class="section-title">Результаты анализа</div>', unsafe_allow_html=True)
         
-        if analysis_type == 'single':
-            # Отображение результатов одноканального анализа
-            selected_channel = results.get('selected_channel', 0) + 1
-            channel_name = results.get('channel_name', f"Канал {selected_channel}")
+        if analysis_type == 'range':
+            # Отображение результатов анализа диапазона каналов
+            start_channel = st.session_state.get('channel_range', (1, 1))[0]
+            end_channel = st.session_state.get('channel_range', (1, 1))[1]
             
-            st.info(f"**Анализируемый канал:** #{selected_channel} ({channel_name})")
+            st.info(f"**Анализируемый диапазон каналов:** с {start_channel} по {end_channel} (всего {results['total_channels_analyzed']} каналов)")
             
-            # Основные показатели
-            col1, col2, col3, col4 = st.columns(4)
-            
-            with col1:
-                st.metric(
-                    "Альфа-ритм (открытые)",
-                    f"{results['ssa']['open']['alpha_frequency']:.2f} Гц" 
-                    if results['ssa']['open']['alpha_frequency'] else "N/A"
-                )
-            
-            with col2:
-                st.metric(
-                    "Альфа-ритм (закрытые)",
-                    f"{results['ssa']['closed']['alpha_frequency']:.2f} Гц"
-                    if results['ssa']['closed']['alpha_frequency'] else "N/A"
-                )
-            
-            with col3:
-                freq_shift = results['cognitive_indicators'].get('frequency_shift')
-                st.metric(
-                    "Частотное смещение",
-                    f"{freq_shift:.2f} Гц" if freq_shift else "N/A"
-                )
-            
-            with col4:
-                amp_ratio = results['cognitive_indicators'].get('amplitude_ratio')
-                st.metric(
-                    "Отношение амплитуд",
-                    f"{amp_ratio:.2f}x" if amp_ratio else "N/A"
-                )
-            
-            # Статус
-            is_normal = results['cognitive_indicators'].get('is_normal', False)
-            if is_normal:
-                st.success("Результат в пределах нормы")
-            else:
-                st.warning("Обнаружены возможные отклонения")
-                with st.expander("Детали отклонений"):
-                    for deviation in results['cognitive_indicators'].get('deviations', []):
-                        st.write(f"• {deviation}")
-            
-            # Вкладки для различных визуализаций
-            tab1, tab2, tab3, tab4, tab5 = st.tabs([
-                "Временные сигналы", 
-                "Спектральный анализ", 
-                "SSA компоненты",
-                "Сравнение методов",
-                "Детальный отчет"
-            ])
-            
-            with tab1:
-                st.markdown('<div class="subsection-title">Фрагменты сигналов ЭЭГ (1 секунда)</div>', unsafe_allow_html=True)
-                
-                fig, axes = plt.subplots(2, 1, figsize=(12, 8))
-                
-                # Открытые глаза
-                open_signal = results.get('open_signal', np.random.randn(100))
-                sampling_rate = results.get('sampling_rate', 100)
-                time_open = np.arange(min(len(open_signal), 100)) / sampling_rate
-                axes[0].plot(time_open, open_signal[:100], linewidth=2, color='orange')
-                axes[0].set_title(f'Открытые глаза (канал #{selected_channel})', fontsize=14, fontweight='bold')
-                axes[0].set_xlabel('Время (с)')
-                axes[0].set_ylabel('Амплитуда (мкВ)')
-                axes[0].grid(True, alpha=0.3)
-                
-                # Закрытые глаза
-                closed_signal = results.get('closed_signal', np.random.randn(100))
-                time_closed = np.arange(min(len(closed_signal), 100)) / sampling_rate
-                axes[1].plot(time_closed, closed_signal[:100], linewidth=2, color='blue')
-                axes[1].set_title(f'Закрытые глаза (канал #{selected_channel})', fontsize=14, fontweight='bold')
-                axes[1].set_xlabel('Время (с)')
-                axes[1].set_ylabel('Амплитуда (мкВ)')
-                axes[1].grid(True, alpha=0.3)
-                
-                plt.tight_layout()
-                st.pyplot(fig)
-                plt.close()
-            
-            with tab2:
-                st.markdown('<div class="subsection-title">Амплитудные спектры (0-40 Гц)</div>', unsafe_allow_html=True)
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    st.write(f"**Открытые глаза (канал #{selected_channel})**")
-                    
-                    # Проверяем наличие данных
-                    if 'fourier' in results and 'open' in results['fourier']:
-                        fourier_open = results['fourier']['open']
-                        if 'frequencies' in fourier_open and 'power_spectrum' in fourier_open:
-                            open_freq = fourier_open['frequencies']
-                            open_power = fourier_open['power_spectrum']
-                            mask = (open_freq >= 0) & (open_freq <= 40)
-                            
-                            fig, ax = plt.subplots(figsize=(10, 6))
-                            ax.plot(open_freq[mask], np.sqrt(open_power[mask]), linewidth=2, color='orange')
-                            ax.set_xlabel('Частота (Гц)')
-                            ax.set_ylabel('Амплитуда')
-                            ax.set_title('Открытые глаза')
-                            ax.grid(True, alpha=0.3)
-                            
-                            # Выделение альфа-диапазона
-                            alpha_mask = (open_freq >= 8) & (open_freq <= 13) & mask
-                            if np.any(alpha_mask):
-                                ax.fill_between(open_freq[alpha_mask], 0, np.sqrt(open_power[alpha_mask]), 
-                                               alpha=0.3, color='yellow', label='Альфа-диапазон')
-                            ax.legend()
-                            st.pyplot(fig)
-                            plt.close()
-                        else:
-                            st.info("Нет данных для построения спектра")
-                    else:
-                        st.info("Нет данных для построения спектра")
-                
-                with col2:
-                    st.write(f"**Закрытые глаза (канал #{selected_channel})**")
-                    
-                    # Проверяем наличие данных
-                    if 'fourier' in results and 'closed' in results['fourier']:
-                        fourier_closed = results['fourier']['closed']
-                        if 'frequencies' in fourier_closed and 'power_spectrum' in fourier_closed:
-                            closed_freq = fourier_closed['frequencies']
-                            closed_power = fourier_closed['power_spectrum']
-                            mask = (closed_freq >= 0) & (closed_freq <= 40)
-                            
-                            fig, ax = plt.subplots(figsize=(10, 6))
-                            ax.plot(closed_freq[mask], np.sqrt(closed_power[mask]), linewidth=2, color='blue')
-                            ax.set_xlabel('Частота (Гц)')
-                            ax.set_ylabel('Амплитуда')
-                            ax.set_title('Закрытые глаза')
-                            ax.grid(True, alpha=0.3)
-                            
-                            # Выделение альфа-диапазона
-                            alpha_mask = (closed_freq >= 8) & (closed_freq <= 13) & mask
-                            if np.any(alpha_mask):
-                                ax.fill_between(closed_freq[alpha_mask], 0, np.sqrt(closed_power[alpha_mask]), 
-                                               alpha=0.3, color='yellow', label='Альфа-диапазон')
-                            ax.legend()
-                            st.pyplot(fig)
-                            plt.close()
-                        else:
-                            st.info("Нет данных для построения спектра")
-                    else:
-                        st.info("Нет данных для построения спектра")
-            
-            with tab3:
-                st.markdown('<div class="subsection-title">SSA Компоненты</div>', unsafe_allow_html=True)
-                
-                # Сингулярные значения
-                st.markdown("**Сингулярные значения**")
-                fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-                
-                # Открытые глаза
-                if 'ssa' in results and 'open' in results['ssa'] and 'singular_values' in results['ssa']['open']:
-                    axes[0].plot(results['ssa']['open']['singular_values'][:30], 'o-', markersize=4)
-                    axes[0].set_title('Открытые глаза')
-                    axes[0].set_xlabel('Номер компонента')
-                    axes[0].set_ylabel('Сингулярное значение')
-                    axes[0].set_yscale('log')
-                    axes[0].grid(True, alpha=0.3)
-                else:
-                    axes[0].text(0.5, 0.5, 'Нет данных', ha='center', va='center', transform=axes[0].transAxes)
-                    axes[0].set_title('Открытые глаза')
-                
-                # Закрытые глаза
-                if 'ssa' in results and 'closed' in results['ssa'] and 'singular_values' in results['ssa']['closed']:
-                    axes[1].plot(results['ssa']['closed']['singular_values'][:30], 'o-', markersize=4, color='blue')
-                    axes[1].set_title('Закрытые глаза')
-                    axes[1].set_xlabel('Номер компонента')
-                    axes[1].set_ylabel('Сингулярное значение')
-                    axes[1].set_yscale('log')
-                    axes[1].grid(True, alpha=0.3)
-                else:
-                    axes[1].text(0.5, 0.5, 'Нет данных', ha='center', va='center', transform=axes[1].transAxes)
-                    axes[1].set_title('Закрытые глаза')
-                
-                plt.tight_layout()
-                st.pyplot(fig)
-                plt.close()
-                
-                # Элементарные компоненты
-                st.markdown("**Первые 10 элементарных компонентов**")
-                
-                if 'ssa' in results and 'open' in results['ssa'] and 'elementary_components' in results['ssa']['open']:
-                    n_components_show = min(10, len(results['ssa']['open']['elementary_components']))
-                    
-                    if n_components_show > 0:
-                        fig, axes = plt.subplots(2, 5, figsize=(16, 6))
-                        fig.suptitle('Элементарные компоненты SSA', fontsize=14, fontweight='bold')
-                        
-                        sampling_rate = results.get('sampling_rate', 100)
-                        time = np.arange(len(results['ssa']['open']['elementary_components'][0])) / sampling_rate
-                        
-                        for i in range(n_components_show):
-                            row = i // 5
-                            col = i % 5
-                            
-                            # Открытые глаза
-                            axes[0, col].plot(time, results['ssa']['open']['elementary_components'][i][:len(time)], 
-                                            linewidth=1, color='orange')
-                            axes[0, col].set_title(f'Компонент {i+1}')
-                            axes[0, col].grid(True, alpha=0.3)
-                            
-                            # Закрытые глаза
-                            axes[1, col].plot(time, results['ssa']['closed']['elementary_components'][i][:len(time)], 
-                                            linewidth=1, color='blue')
-                            axes[1, col].set_xlabel('Время (с)')
-                            axes[1, col].grid(True, alpha=0.3)
-                        
-                        axes[0, 0].set_ylabel('Открытые', fontweight='bold')
-                        axes[1, 0].set_ylabel('Закрытые', fontweight='bold')
-                        
-                        plt.tight_layout()
-                        st.pyplot(fig)
-                        plt.close()
-                    else:
-                        st.info("Нет данных о элементарных компонентах")
-                else:
-                    st.info("Нет данных о элементарных компонентах")
-            
-            with tab4:
-                st.markdown('<div class="subsection-title">Сравнение методов Фурье и SSA</div>', unsafe_allow_html=True)
-                
-                # Сравнение частот
-                fig, axes = plt.subplots(1, 2, figsize=(14, 5))
-                
-                conditions = ['Открытые', 'Закрытые']
-                fourier_freqs = [
-                    results['fourier']['open']['alpha_frequency'] if 'fourier' in results and 'open' in results['fourier'] else None,
-                    results['fourier']['closed']['alpha_frequency'] if 'fourier' in results and 'closed' in results['fourier'] else None
-                ]
-                ssa_freqs = [
-                    results['ssa']['open']['alpha_frequency'] if 'ssa' in results and 'open' in results['ssa'] else None,
-                    results['ssa']['closed']['alpha_frequency'] if 'ssa' in results and 'closed' in results['ssa'] else None
-                ]
-                
-                # Фильтруем None значения
-                fourier_freqs_filtered = [f for f in fourier_freqs if f is not None]
-                ssa_freqs_filtered = [f for f in ssa_freqs if f is not None]
-                
-                if fourier_freqs_filtered and ssa_freqs_filtered:
-                    x = np.arange(len(conditions))
-                    width = 0.35
-                    
-                    axes[0].bar(x - width/2, fourier_freqs, width, label='Фурье', 
-                               color='steelblue', alpha=0.7)
-                    axes[0].bar(x + width/2, ssa_freqs, width, label='SSA', 
-                               color='coral', alpha=0.7)
-                    axes[0].set_ylabel('Частота альфа-пика (Гц)')
-                    axes[0].set_title('Сравнение частот альфа-ритма')
-                    axes[0].set_xticks(x)
-                    axes[0].set_xticklabels(conditions)
-                    axes[0].legend()
-                    axes[0].grid(True, alpha=0.3, axis='y')
-                else:
-                    axes[0].text(0.5, 0.5, 'Нет данных для сравнения', 
-                               ha='center', va='center', transform=axes[0].transAxes)
-                    axes[0].set_title('Сравнение частот альфа-ритма')
-                
-                # Частотное смещение
-                if 'comparison' in results and 'frequency_shift' in results['comparison']:
-                    methods = ['Фурье', 'SSA']
-                    shifts = [
-                        results['comparison']['frequency_shift']['fourier'],
-                        results['comparison']['frequency_shift']['ssa']
-                    ]
-                    
-                    axes[1].bar(methods, shifts, color=['steelblue', 'coral'], alpha=0.7)
-                    axes[1].set_ylabel('Частотное смещение (Гц)')
-                    axes[1].set_title('Смещение частоты между состояниями')
-                    axes[1].grid(True, alpha=0.3, axis='y')
-                else:
-                    axes[1].text(0.5, 0.5, 'Нет данных о смещениях', 
-                               ha='center', va='center', transform=axes[1].transAxes)
-                    axes[1].set_title('Смещение частоты между состояниями')
-                
-                plt.tight_layout()
-                st.pyplot(fig)
-                plt.close()
-                
-                if 'comparison' in results and 'more_accurate' in results['comparison']:
-                    st.info(f"Более точный метод: **{results['comparison']['more_accurate'].upper()}**")
-                else:
-                    st.info("Нет данных для сравнения методов")
-            
-            with tab5:
-                st.markdown('<div class="subsection-title">Детальный отчет</div>', unsafe_allow_html=True)
-                
-                # Результаты в формате статьи
-                st.markdown("### Результаты анализа")
-                st.markdown("---")
-                
-                open_freq = results['ssa']['open']['alpha_frequency'] if 'ssa' in results and 'open' in results['ssa'] else None
-                open_amp = results['ssa']['open']['alpha_amplitude'] if 'ssa' in results and 'open' in results['ssa'] else None
-                closed_freq = results['ssa']['closed']['alpha_frequency'] if 'ssa' in results and 'closed' in results['ssa'] else None
-                closed_amp = results['ssa']['closed']['alpha_amplitude'] if 'ssa' in results and 'closed' in results['ssa'] else None
-                
-                # ПЕРЕВОД С АНГЛИЙСКОГО НА РУССКИЙ:
-                if open_freq and open_amp:
-                    st.write(f"**Пиковая частота при открытых глазах составляет {open_freq:.2f} Гц,**")
-                    st.write(f"а средняя амплитуда, оцененная как стандартное отклонение, "
-                            f"составляет {open_amp:.2e} мкВ.")
-                
-                if closed_freq and closed_amp:
-                    st.write(f"\n**Пиковая частота при закрытых глазах составляет {closed_freq:.2f} Гц,**")
-                    st.write(f"а средняя амплитуда составляет {closed_amp:.2e} мкВ.")
-                
-                st.markdown("---")
-                
-                # Дополнительная информация
-                st.markdown("### Дополнительные показатели")
-                
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    st.markdown("#### Фурье-анализ")
-                    if 'fourier' in results:
-                        fourier_open = results['fourier'].get('open', {})
-                        fourier_closed = results['fourier'].get('closed', {})
-                        st.write(f"- Альфа-ритм (открытые): {fourier_open.get('alpha_frequency', 'N/A')}")
-                        st.write(f"- Альфа-ритм (закрытые): {fourier_closed.get('alpha_frequency', 'N/A')}")
-                        st.write(f"- Отношение мощности: {fourier_closed.get('alpha_ratio', 'N/A')}")
-                
-                with col2:
-                    st.markdown("#### SSA-анализ")
-                    if 'ssa' in results:
-                        ssa_open = results['ssa'].get('open', {})
-                        ssa_closed = results['ssa'].get('closed', {})
-                        st.write(f"- Альфа-ритм (открытые): {ssa_open.get('alpha_frequency', 'N/A')}")
-                        st.write(f"- Альфа-ритм (закрытые): {ssa_closed.get('alpha_frequency', 'N/A')}")
-                        
-                        amp_ratio = results['cognitive_indicators'].get('amplitude_ratio') if 'cognitive_indicators' in results else None
-                        if amp_ratio:
-                            st.write(f"- Отношение амплитуд: {amp_ratio:.2f}x")
-                
-                # Информация о данных
-                st.markdown("### Информация о данных")
-                st.write(f"- Проанализированный канал: #{selected_channel} ({channel_name})")
-                st.write(f"- Частота дискретизации: {results.get('sampling_rate', 100)} Гц")
-                st.write(f"- Длина сигнала: {len(results.get('open_signal', []))} отсчетов")
-        
-        else:
-            # Отображение результатов многоканального анализа
-            visualize_all_channels_results(results)
+            # Визуализация результатов
+            visualize_channels_range_results(results)
         
         # Кнопка очистки
         col1, col2, col3 = st.columns([1, 1, 1])
@@ -1981,8 +1477,8 @@ def main():
                     del st.session_state['analysis_results']
                 if 'analysis_type' in st.session_state:
                     del st.session_state['analysis_type']
-                if 'channel_idx' in st.session_state:
-                    del st.session_state['channel_idx']
+                if 'channel_range' in st.session_state:
+                    del st.session_state['channel_range']
                 if 'open_data' in st.session_state:
                     del st.session_state['open_data']
                 if 'closed_data' in st.session_state:
