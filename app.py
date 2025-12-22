@@ -1371,6 +1371,12 @@ def show_interactive_viewer():
     </div>
     """, unsafe_allow_html=True)
     
+    # Инициализация session state для сохранения выбора каналов
+    if 'selected_channels_analysis' not in st.session_state:
+        st.session_state.selected_channels_analysis = []
+    if 'spectral_channel_selected' not in st.session_state:
+        st.session_state.spectral_channel_selected = None
+    
     # Боковая панель для настроек
     with st.sidebar:
         st.markdown("### Настройки просмотра")
@@ -1406,13 +1412,15 @@ def show_interactive_viewer():
                 )
                 
                 if view_mode in ["Интерактивное наложение каналов", "Интерактивный прокручиваемый вид"]:
+                    # Увеличиваем максимальное время до 60 секунд или до всей длины сигнала
+                    max_time = min(60.0, len(data) / 100)  # Предполагаем частоту 100 Гц
                     time_window = st.slider(
                         "Временное окно (секунды)",
                         min_value=0.1, 
-                        max_value=10.0, 
-                        value=1.0, 
+                        max_value=max_time, 
+                        value=min(1.0, max_time), 
                         step=0.1,
-                        help="Количество секунд данных для отображения",
+                        help=f"Количество секунд данных для отображения (максимум {max_time:.1f} с)",
                         key="interactive_time_window"
                     )
                 
@@ -1454,14 +1462,27 @@ def show_interactive_viewer():
                     st.write("- Сравнения каналов")
                 
                 st.markdown("---")
-                st.markdown("#### Экспорт")
+                st.markdown("#### Экспорт данных")
                 
-                export_options = st.multiselect(
-                    "Форматы экспорта",
-                    ["PNG", "SVG", "PDF", "HTML"],
+                # Выбор форматов для экспорта
+                export_formats = st.multiselect(
+                    "Выберите форматы для экспорта",
+                    ["PNG", "SVG", "PDF", "HTML", "CSV", "JSON"],
                     default=["PNG"],
-                    key="export_options"
+                    key="export_formats"
                 )
+                
+                # Кнопка экспорта
+                if st.button("Выполнить экспорт", key="export_button", use_container_width=True):
+                    if export_formats:
+                        st.session_state.do_export = True
+                        st.session_state.export_formats = export_formats
+                    else:
+                        st.warning("Выберите хотя бы один формат для экспорта")
+                
+                # Инициализация флага экспорта
+                if 'do_export' not in st.session_state:
+                    st.session_state.do_export = False
                 
             except Exception as e:
                 st.error(f"Ошибка при чтении файла: {e}")
@@ -1658,17 +1679,92 @@ def show_interactive_viewer():
                     col1, col2, col3 = st.columns(3)
                     
                     with col1:
-                        if st.button("Анализ амплитудных характеристик", use_container_width=True):
-                            st.info("Выделите область на графике для анализа амплитуд")
-                            # Здесь можно добавить функционал анализа выделенной области
+                        if st.button("Анализ амплитудных характеристик", use_container_width=True, 
+                                   key="amplitude_analysis"):
+                            # Сохраняем состояние, что пользователь хочет проанализировать амплитуды
+                            st.session_state.analyze_amplitudes = True
+                            st.info("Выделите область на графике для анализа амплитуд. После выделения нажмите 'Показать результаты анализа'.")
+                            
+                            # Добавляем кнопку для показа результатов
+                            if st.button("Показать результаты анализа амплитуд", 
+                                       key="show_amplitude_results"):
+                                
+                                # Здесь можно добавить реальный анализ
+                                # Для демонстрации покажем статистику по всем каналам
+                                st.markdown("### Результаты анализа амплитудных характеристик")
+                                
+                                # Создаем DataFrame с амплитудными характеристиками
+                                amplitude_stats = []
+                                for channel in channel_names[:20]:  # Ограничиваем 20 каналами для скорости
+                                    signal = data[channel].values
+                                    amplitude_stats.append({
+                                        'Канал': channel,
+                                        'Средняя амплитуда': np.mean(signal),
+                                        'Стандартное отклонение': np.std(signal),
+                                        'Максимальная амплитуда': np.max(signal),
+                                        'Минимальная амплитуда': np.min(signal),
+                                        'Размах': np.ptp(signal),
+                                        'Асимметрия': pd.Series(signal).skew(),
+                                        'Эксцесс': pd.Series(signal).kurtosis()
+                                    })
+                                
+                                df_amplitude = pd.DataFrame(amplitude_stats)
+                                st.dataframe(df_amplitude, use_container_width=True)
+                                
+                                # Визуализация
+                                fig_amp = go.Figure()
+                                
+                                fig_amp.add_trace(go.Bar(
+                                    x=df_amplitude['Канал'],
+                                    y=df_amplitude['Стандартное отклонение'],
+                                    name='Стандартное отклонение',
+                                    marker_color='indianred'
+                                ))
+                                
+                                fig_amp.add_trace(go.Scatter(
+                                    x=df_amplitude['Канал'],
+                                    y=df_amplitude['Размах'],
+                                    name='Размах амплитуд',
+                                    mode='lines+markers',
+                                    yaxis='y2'
+                                ))
+                                
+                                fig_amp.update_layout(
+                                    title='Амплитудные характеристики каналов',
+                                    xaxis=dict(title='Каналы', tickangle=45),
+                                    yaxis=dict(title='Стандартное отклонение'),
+                                    yaxis2=dict(
+                                        title='Размах амплитуд',
+                                        overlaying='y',
+                                        side='right'
+                                    ),
+                                    height=400,
+                                    showlegend=True
+                                )
+                                
+                                st.plotly_chart(fig_amp, use_container_width=True)
                     
                     with col2:
-                        if st.button("Сравнение выбранных каналов", use_container_width=True):
+                        if st.button("Сравнение выбранных каналов", use_container_width=True,
+                                   key="compare_channels_button"):
+                            # Устанавливаем флаг, что нужно показать выбор каналов
+                            st.session_state.show_channel_comparison = True
+                        
+                        # Показываем выбор каналов только если была нажата кнопка
+                        if st.session_state.get('show_channel_comparison', False):
+                            # Используем сохраненные выбранные каналы или инициализируем
+                            if 'selected_channels_analysis' not in st.session_state:
+                                st.session_state.selected_channels_analysis = channel_names[:3] if len(channel_names) >= 3 else channel_names
+                            
                             selected_channels = st.multiselect(
                                 "Выберите каналы для сравнения",
                                 channel_names,
-                                default=channel_names[:3]
+                                default=st.session_state.selected_channels_analysis,
+                                key="channel_comparison_select"
                             )
+                            
+                            # Сохраняем выбор
+                            st.session_state.selected_channels_analysis = selected_channels
                             
                             if selected_channels:
                                 # Создаем график сравнения
@@ -1697,7 +1793,8 @@ def show_interactive_viewer():
                                 st.plotly_chart(fig_compare, use_container_width=True)
                     
                     with col3:
-                        if st.button("Корреляционный анализ", use_container_width=True):
+                        if st.button("Корреляционный анализ", use_container_width=True, 
+                                   key="correlation_analysis"):
                             # Вычисляем корреляционную матрицу
                             corr_matrix = data.corr()
                             
@@ -1723,12 +1820,25 @@ def show_interactive_viewer():
                     # Анализ частотных характеристик
                     st.markdown("### Анализ частотных характеристик")
                     
-                    if st.button("Спектральный анализ выбранного канала"):
+                    if st.button("Спектральный анализ выбранного канала", 
+                               key="spectral_analysis_button"):
+                        st.session_state.show_spectral_analysis = True
+                    
+                    if st.session_state.get('show_spectral_analysis', False):
+                        # Используем сохраненный выбор канала или инициализируем
+                        if 'spectral_channel_selected' not in st.session_state:
+                            st.session_state.spectral_channel_selected = channel_names[0] if channel_names else None
+                        
                         selected_channel = st.selectbox(
                             "Выберите канал для спектрального анализа",
                             channel_names,
-                            key="spectral_channel"
+                            key="spectral_channel_select",
+                            index=channel_names.index(st.session_state.spectral_channel_selected) 
+                            if st.session_state.spectral_channel_selected in channel_names else 0
                         )
+                        
+                        # Сохраняем выбор
+                        st.session_state.spectral_channel_selected = selected_channel
                         
                         if selected_channel:
                             signal = data[selected_channel].values
@@ -1742,49 +1852,131 @@ def show_interactive_viewer():
                             yf = fftpack.fft(signal)
                             xf = np.linspace(0.0, 1.0/(2.0*T), N//2)
                             
+                            # Вычисляем спектр мощности
+                            psd = (2.0/N) * np.abs(yf[:N//2])
+                            
+                            # Нормализуем для лучшего отображения
+                            psd_norm = psd / np.max(psd) if np.max(psd) > 0 else psd
+                            
                             # Создаем график спектра
                             fig_spectrum = go.Figure()
                             
+                            # Основной график спектра
                             fig_spectrum.add_trace(go.Scatter(
-                                x=xf[:100],  # Показываем только до 50 Гц
-                                y=2.0/N * np.abs(yf[:N//2])[:100],
+                                x=xf,
+                                y=psd_norm,
                                 mode='lines',
                                 line=dict(width=2, color='darkblue'),
                                 fill='tozeroy',
-                                fillcolor='rgba(70, 130, 180, 0.3)'
+                                fillcolor='rgba(70, 130, 180, 0.3)',
+                                name='Спектр мощности'
                             ))
                             
-                            # Добавляем линии для основных частотных диапазонов
-                            fig_spectrum.add_vrect(
-                                x0=8, x1=13,
-                                fillcolor="green", opacity=0.2,
-                                layer="below", line_width=0,
-                                annotation_text="Альфа-ритм (8-13 Гц)"
-                            )
-                            
+                            # Добавляем линии для основных частотных диапазонов с правильными координатами
+                            # Тета-ритм (4-8 Гц)
                             fig_spectrum.add_vrect(
                                 x0=4, x1=8,
                                 fillcolor="orange", opacity=0.2,
                                 layer="below", line_width=0,
-                                annotation_text="Тета-ритм (4-8 Гц)"
+                                annotation_text="Тета-ритм (4-8 Гц)",
+                                annotation_position="top left"
                             )
                             
+                            # Альфа-ритм (8-13 Гц)
+                            fig_spectrum.add_vrect(
+                                x0=8, x1=13,
+                                fillcolor="green", opacity=0.2,
+                                layer="below", line_width=0,
+                                annotation_text="Альфа-ритм (8-13 Гц)",
+                                annotation_position="top left"
+                            )
+                            
+                            # Бета-ритм (13-30 Гц)
                             fig_spectrum.add_vrect(
                                 x0=13, x1=30,
                                 fillcolor="red", opacity=0.2,
                                 layer="below", line_width=0,
-                                annotation_text="Бета-ритм (13-30 Гц)"
+                                annotation_text="Бета-ритм (13-30 Гц)",
+                                annotation_position="top left"
                             )
+                            
+                            # Находим пик в альфа-диапазоне
+                            alpha_mask = (xf >= 8) & (xf <= 13)
+                            if np.any(alpha_mask):
+                                alpha_peak_idx = np.argmax(psd_norm[alpha_mask])
+                                alpha_peak_freq = xf[alpha_mask][alpha_peak_idx]
+                                alpha_peak_power = psd_norm[alpha_mask][alpha_peak_idx]
+                                
+                                # Добавляем маркер пика
+                                fig_spectrum.add_trace(go.Scatter(
+                                    x=[alpha_peak_freq],
+                                    y=[alpha_peak_power],
+                                    mode='markers',
+                                    marker=dict(size=12, color='red', symbol='diamond'),
+                                    name=f'Пик альфа-ритма: {alpha_peak_freq:.2f} Гц'
+                                ))
                             
                             fig_spectrum.update_layout(
                                 title=f"Спектр мощности канала {selected_channel}",
                                 xaxis_title="Частота (Гц)",
-                                yaxis_title="Амплитуда",
+                                yaxis_title="Нормализованная мощность",
                                 height=400,
-                                showlegend=False
+                                showlegend=True,
+                                xaxis=dict(range=[0, 40])  # Показываем до 40 Гц
                             )
                             
                             st.plotly_chart(fig_spectrum, use_container_width=True)
+                            
+                            # Статистика спектра
+                            st.markdown("#### Статистика спектральных характеристик")
+                            col_stat1, col_stat2, col_stat3 = st.columns(3)
+                            
+                            with col_stat1:
+                                if np.any(alpha_mask):
+                                    st.metric(
+                                        "Пик альфа-ритма",
+                                        f"{alpha_peak_freq:.2f} Гц"
+                                    )
+                                
+                                # Общая мощность
+                                total_power = np.sum(psd)
+                                st.metric(
+                                    "Общая мощность",
+                                    f"{total_power:.2e}"
+                                )
+                            
+                            with col_stat2:
+                                # Средняя частота
+                                if total_power > 0:
+                                    mean_freq = np.sum(xf * psd) / total_power
+                                    st.metric(
+                                        "Средняя частота",
+                                        f"{mean_freq:.2f} Гц"
+                                    )
+                                
+                                # Мощность в альфа-диапазоне
+                                alpha_power = np.sum(psd[alpha_mask])
+                                st.metric(
+                                    "Мощность альфа",
+                                    f"{alpha_power:.2e}"
+                                )
+                            
+                            with col_stat3:
+                                # Относительная мощность альфа
+                                if total_power > 0:
+                                    alpha_relative = (alpha_power / total_power) * 100
+                                    st.metric(
+                                        "Отн. мощность альфа",
+                                        f"{alpha_relative:.1f}%"
+                                    )
+                                
+                                # Полоса пропускания
+                                if np.any(alpha_mask):
+                                    alpha_bandwidth = xf[alpha_mask][-1] - xf[alpha_mask][0]
+                                    st.metric(
+                                        "Полоса альфа",
+                                        f"{alpha_bandwidth:.2f} Гц"
+                                    )
                 
                 else:
                     st.info("Включите расширенные инструменты анализа в боковой панели")
@@ -1799,23 +1991,31 @@ def show_interactive_viewer():
                 col_export1, col_export2, col_export3 = st.columns(3)
                 
                 with col_export1:
-                    if st.button("Сохранить график как PNG", use_container_width=True):
-                        st.info("Используйте иконку камеры на панели инструментов графика для сохранения")
-                        
-                        # Создаем временный график для экспорта
+                    if st.button("Сохранить график как PNG", use_container_width=True, 
+                               key="export_png"):
                         if 'fig' in locals():
                             import plotly.io as pio
                             pio.write_image(fig, "eeg_interactive_plot.png", width=1200, height=600)
                             st.success("График сохранен как 'eeg_interactive_plot.png'")
+                            st.download_button(
+                                label="Скачать PNG",
+                                data=open("eeg_interactive_plot.png", "rb").read(),
+                                file_name="eeg_interactive_plot.png",
+                                mime="image/png",
+                                use_container_width=True
+                            )
+                        else:
+                            st.warning("Сначала создайте график на вкладке 'Интерактивная визуализация'")
                 
                 with col_export2:
-                    if st.button("Экспорт данных в CSV", use_container_width=True):
+                    if st.button("Экспорт данных в CSV", use_container_width=True, 
+                               key="export_csv_button"):
                         # Экспорт выбранных каналов
                         export_channels = st.multiselect(
                             "Выберите каналы для экспорта",
                             channel_names,
                             default=channel_names[:10],
-                            key="export_channels"
+                            key="export_channels_select"
                         )
                         
                         if export_channels:
@@ -1826,11 +2026,13 @@ def show_interactive_viewer():
                                 data=csv,
                                 file_name="eeg_selected_channels.csv",
                                 mime="text/csv",
-                                use_container_width=True
+                                use_container_width=True,
+                                key="download_csv"
                             )
                 
                 with col_export3:
-                    if st.button("Создать HTML отчет", use_container_width=True):
+                    if st.button("Создать HTML отчет", use_container_width=True, 
+                               key="export_html"):
                         # Создаем HTML файл с графиком
                         if 'fig' in locals():
                             html_content = fig.to_html(include_plotlyjs='cdn', full_html=False)
@@ -1881,13 +2083,61 @@ def show_interactive_viewer():
                                 data=full_html,
                                 file_name="eeg_interactive_report.html",
                                 mime="text/html",
-                                use_container_width=True
+                                use_container_width=True,
+                                key="download_html"
                             )
+                
+                # Экспорт в несколько форматов (из боковой панели)
+                if st.session_state.get('do_export', False):
+                    st.markdown("---")
+                    st.markdown("### Экспорт в выбранных форматах")
+                    
+                    export_formats = st.session_state.get('export_formats', [])
+                    
+                    for fmt in export_formats:
+                        if fmt == "PNG" and 'fig' in locals():
+                            st.markdown(f"**{fmt}:**")
+                            import plotly.io as pio
+                            pio.write_image(fig, f"eeg_export.{fmt.lower()}", width=1200, height=600)
+                            st.download_button(
+                                label=f"Скачать {fmt}",
+                                data=open(f"eeg_export.{fmt.lower()}", "rb").read(),
+                                file_name=f"eeg_export.{fmt.lower()}",
+                                mime=f"image/{fmt.lower()}" if fmt == "PNG" else f"application/{fmt.lower()}",
+                                key=f"download_{fmt.lower()}"
+                            )
+                        
+                        elif fmt == "CSV":
+                            st.markdown(f"**{fmt}:**")
+                            csv_data = data.to_csv(index=False).encode('utf-8')
+                            st.download_button(
+                                label=f"Скачать {fmt}",
+                                data=csv_data,
+                                file_name="eeg_data.csv",
+                                mime="text/csv",
+                                key="download_full_csv"
+                            )
+                        
+                        elif fmt == "JSON":
+                            st.markdown(f"**{fmt}:**")
+                            # Конвертируем данные в JSON
+                            json_data = data.to_json(orient='records', indent=2)
+                            st.download_button(
+                                label=f"Скачать {fmt}",
+                                data=json_data,
+                                file_name="eeg_data.json",
+                                mime="application/json",
+                                key="download_json"
+                            )
+                    
+                    # Сбрасываем флаг экспорта
+                    st.session_state.do_export = False
                 
                 # Генерация отчета
                 st.markdown("### Генерация текстового отчета")
                 
-                if st.button("Создать текстовый отчет", use_container_width=True):
+                if st.button("Создать текстовый отчет", use_container_width=True, 
+                           key="text_report"):
                     # Собираем информацию для отчета
                     report_data = {
                         "Дата создания": pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S'),
@@ -1922,7 +2172,8 @@ def show_interactive_viewer():
                         data=report_text,
                         file_name="eeg_viewer_report.txt",
                         mime="text/plain",
-                        use_container_width=True
+                        use_container_width=True,
+                        key="download_text_report"
                     )
         
         except Exception as e:
