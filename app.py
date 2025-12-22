@@ -1,6 +1,5 @@
 """
 Веб-приложение для анализа ЭЭГ
-Streamlit приложение для загрузки CSV файлов и анализа когнитивных показателей
 """
 
 import streamlit as st
@@ -9,6 +8,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import warnings
+import json
 warnings.filterwarnings('ignore')
 
 # Импорт модулей анализа - теперь БЕЗ заглушек
@@ -17,6 +17,7 @@ try:
     from src.spectral_analysis import FourierAnalyzer, SSAAnalyzer, WaveletAnalyzer
     from src.cognitive_indicators import AlphaRhythmAnalyzer, FrequencyShiftAnalyzer, ComponentGrouper
     from src.visualization import TimeFrequencyPlotter, SSAComponentVisualizer, ComparisonPlotter
+    from src.visualization.multichannel_viewer import MultichannelViewer
     from src.utils import ConfigLoader
     MODULES_AVAILABLE = True
 except ImportError as e:
@@ -28,9 +29,14 @@ except ImportError as e:
 # Настройка страницы
 st.set_page_config(
     page_title="EEG Cognitive Analysis",
-    page_icon=None,
+    page_icon="🧠",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
+    menu_items={
+        'Get Help': 'https://github.com/IDswamp/EEG_analyzer',
+        'Report a bug': "https://github.com/IDswamp/EEG_analyzer/issues",
+        'About': "# Анализ ЭЭГ для определения когнитивных показателей\nМногоканальный анализ электроэнцефалограмм"
+    }
 )
 
 # CSS для научного стиля
@@ -121,6 +127,24 @@ st.markdown("""
         margin: 1rem 0;
         font-size: 0.95rem;
         color: #2c3e50;
+    }
+    .channel-card {
+        padding: 1rem;
+        border-radius: 8px;
+        background-color: #ffffff;
+        border: 1px solid #dee2e6;
+        margin: 0.5rem 0;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+    .channel-card:hover {
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    .metric-card {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 1rem;
+        border-radius: 10px;
+        text-align: center;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -793,13 +817,737 @@ def show_help_section():
         
         **Диффузная патология:**
         - Отклонения во многих каналах
-        - Низкая согласованность между каналами
+        - Низкая согласованность между каналах
         
         **Нормальная картина:**
         - Высокая согласованность между каналами
         - Плавное градиентное распределение амплитуд
         - Симметрия между левым и правым полушариями
         """)
+
+
+def show_all_channels_viewer():
+    """Интерфейс для просмотра всех каналов ЭЭГ"""
+    
+    st.markdown('<h1 class="main-header">Просмотр всех каналов ЭЭГ</h1>', 
+                unsafe_allow_html=True)
+    
+    st.markdown("""
+    <div class="info-box">
+    <h3>Функциональность просмотра всех каналов:</h3>
+    <ul style="line-height: 1.8;">
+        <li><strong>Визуализация всех каналов</strong> одновременно в различных режимах</li>
+        <li><strong>Обнаружение проблемных каналов</strong> (шум, артефакты, плохой сигнал)</li>
+        <li><strong>Сравнение сигналов</strong> разных электродов</li>
+        <li><strong>Оценка общего качества данных</strong> перед углубленным анализом</li>
+        <li><strong>Интерактивная навигация</strong> по каналам и времени</li>
+    </ul>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Боковая панель для настроек
+    with st.sidebar:
+        st.markdown("### Настройки просмотра")
+        
+        # Загрузка файла
+        uploaded_file = st.file_uploader(
+            "Загрузите CSV файл с данными ЭЭГ", 
+            type=['csv'],
+            help="Файл должен содержать данные ЭЭГ по каналам в колонках",
+            key="all_channels_viewer"
+        )
+        
+        if uploaded_file:
+            try:
+                # Чтение данных
+                data = pd.read_csv(uploaded_file)
+                channel_names = list(data.columns)
+                
+                st.success(f"✅ Файл загружен: {len(data)} отсчетов, {len(channel_names)} каналов")
+                
+                # Настройки отображения
+                st.markdown("---")
+                st.markdown("#### Параметры визуализации")
+                
+                view_mode = st.selectbox(
+                    "Режим отображения",
+                    ["Наложение всех каналов", 
+                     "Сетка каналов (8×8)", 
+                     "Группы с прокруткой",
+                     "Тепловая карта качества"],
+                    key="view_mode"
+                )
+                
+                time_window = st.slider(
+                    "Временное окно (секунды)",
+                    min_value=0.1, 
+                    max_value=10.0, 
+                    value=1.0, 
+                    step=0.1,
+                    help="Количество секунд данных для отображения",
+                    key="time_window"
+                )
+                
+                if view_mode in ["Наложение всех каналов", "Группы с прокруткой"]:
+                    normalize = st.checkbox("Нормализовать сигналы", value=True, key="normalize")
+                else:
+                    normalize = False
+                
+                if view_mode == "Группы с прокруткой":
+                    channels_per_page = st.slider(
+                        "Каналов на странице",
+                        min_value=4,
+                        max_value=16,
+                        value=8,
+                        step=4,
+                        key="channels_per_page"
+                    )
+                    # Создаем сессионное состояние для хранения номера страницы
+                    if 'viewer_page' not in st.session_state:
+                        st.session_state.viewer_page = 0
+                
+                st.markdown("---")
+                st.markdown("#### Обнаружение проблем")
+                
+                detect_problems = st.checkbox(
+                    "Автоматически обнаруживать проблемные каналы", 
+                    value=True,
+                    key="detect_problems"
+                )
+                
+                if detect_problems:
+                    noise_threshold = st.slider(
+                        "Порог шума (стандартное отклонение)",
+                        min_value=1.0,
+                        max_value=10.0,
+                        value=3.0,
+                        step=0.5,
+                        key="noise_threshold"
+                    )
+                
+                st.markdown("---")
+                st.markdown("#### Экспорт данных")
+                
+                export_format = st.selectbox(
+                    "Формат экспорта",
+                    ["PNG (графики)", "CSV (статистика)", "JSON (полный отчет)"],
+                    key="export_format"
+                )
+                
+            except Exception as e:
+                st.error(f"Ошибка при чтении файла: {e}")
+                return
+    
+    # Основная область
+    if uploaded_file:
+        try:
+            # Создание просмотрщика
+            viewer = MultichannelViewer(sampling_rate=100)
+            
+            # Вкладки для различных представлений
+            tab1, tab2, tab3 = st.tabs(["📊 Визуализация", "⚠️ Проблемные каналы", "📋 Сводный отчет"])
+            
+            with tab1:
+                st.markdown('<div class="section-title">Визуализация всех каналов</div>', 
+                          unsafe_allow_html=True)
+                
+                # Создание визуализации в зависимости от выбранного режима
+                if view_mode == "Наложение всех каналов":
+                    fig = viewer.plot_all_channels_overlay(
+                        data, channel_names, time_window, normalize
+                    )
+                    st.pyplot(fig)
+                    
+                    st.markdown("""
+                    <div class="info-box">
+                    <strong>Интерпретация режима "Наложение":</strong><br>
+                    - Все каналы отображены на одном графике с вертикальным смещением<br>
+                    - Быстрое сравнение формы сигналов между каналами<br>
+                    - Выявление каналов с аномальным поведением
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+                    # Кнопка экспорта
+                    if st.button("💾 Сохранить график как PNG", use_container_width=True):
+                        fig.savefig("eeg_channels_overlay.png", dpi=300, bbox_inches='tight')
+                        st.success("График сохранен как 'eeg_channels_overlay.png'")
+                    
+                elif view_mode == "Сетка каналов (8×8)":
+                    fig = viewer.plot_all_channels_grid(
+                        data, channel_names, time_window=time_window
+                    )
+                    st.pyplot(fig)
+                    
+                    st.markdown("""
+                    <div class="info-box">
+                    <strong>Интерпретация режима "Сетка":</strong><br>
+                    - Каждый канал отображен в отдельном подграфике<br>
+                    - Детальный просмотр формы сигнала каждого канала<br>
+                    - Легко идентифицировать проблемные каналы
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+                    # Кнопка экспорта
+                    if st.button("💾 Сохранить график как PNG", use_container_width=True):
+                        fig.savefig("eeg_channels_grid.png", dpi=300, bbox_inches='tight')
+                        st.success("График сохранен как 'eeg_channels_grid.png'")
+                    
+                elif view_mode == "Группы с прокруткой":
+                    # Кнопки навигации
+                    col1, col2, col3, col4, col5 = st.columns([1, 2, 2, 2, 1])
+                    
+                    total_channels = len(channel_names)
+                    max_page = (total_channels - 1) // channels_per_page
+                    
+                    with col1:
+                        if st.button("◀◀ Первая страница", use_container_width=True):
+                            st.session_state.viewer_page = 0
+                            st.rerun()
+                    
+                    with col2:
+                        if st.button("◀ Предыдущие", use_container_width=True):
+                            if st.session_state.viewer_page > 0:
+                                st.session_state.viewer_page -= 1
+                            st.rerun()
+                    
+                    with col3:
+                        current_page = st.session_state.viewer_page
+                        start_chan = current_page * channels_per_page + 1
+                        end_chan = min((current_page + 1) * channels_per_page, total_channels)
+                        st.markdown(f"<center><b>Каналы {start_chan}-{end_chan} из {total_channels}</b></center>", 
+                                  unsafe_allow_html=True)
+                    
+                    with col4:
+                        if st.button("Следующие ▶", use_container_width=True):
+                            if st.session_state.viewer_page < max_page:
+                                st.session_state.viewer_page += 1
+                            st.rerun()
+                    
+                    with col5:
+                        if st.button("Последняя страница ▶▶", use_container_width=True):
+                            st.session_state.viewer_page = max_page
+                            st.rerun()
+                    
+                    # Отображение текущей страницы
+                    fig = viewer.plot_channel_groups(
+                        data, channel_names, 
+                        channels_per_page=channels_per_page,
+                        time_window=time_window,
+                        page=st.session_state.viewer_page
+                    )
+                    st.pyplot(fig)
+                    
+                    # Кнопка экспорта
+                    col_export1, col_export2 = st.columns(2)
+                    with col_export1:
+                        if st.button("💾 Сохранить текущую страницу как PNG", use_container_width=True):
+                            filename = f"eeg_channels_page_{st.session_state.viewer_page + 1}.png"
+                            fig.savefig(filename, dpi=300, bbox_inches='tight')
+                            st.success(f"График сохранен как '{filename}'")
+                    
+                    with col_export2:
+                        if st.button("📊 Показать все страницы", use_container_width=True):
+                            st.info(f"Всего страниц: {max_page + 1}. Используйте кнопки навигации для просмотра.")
+                    
+                elif view_mode == "Тепловая карта качества":
+                    fig, stats_df = viewer.plot_channel_quality_heatmap(
+                        data, channel_names
+                    )
+                    st.pyplot(fig)
+                    
+                    # Показываем таблицу статистики
+                    st.markdown("### Статистика по каналам")
+                    st.dataframe(stats_df.style.background_gradient(cmap='Blues'), 
+                               use_container_width=True, height=400)
+                    
+                    # Кнопка экспорта
+                    if st.button("📥 Скачать статистику как CSV", use_container_width=True):
+                        csv = stats_df.to_csv(index=True).encode('utf-8')
+                        st.download_button(
+                            label="Нажмите для скачивания",
+                            data=csv,
+                            file_name="eeg_channels_statistics.csv",
+                            mime="text/csv",
+                            use_container_width=True
+                        )
+            
+            with tab2:
+                st.markdown('<div class="section-title">Обнаружение проблемных каналов</div>', 
+                          unsafe_allow_html=True)
+                
+                if detect_problems:
+                    # Обнаружение проблемных каналов
+                    problematic = viewer.detect_problematic_channels(
+                        data, channel_names, 
+                        noise_threshold=noise_threshold
+                    )
+                    
+                    # Сводка по проблемам
+                    col1, col2, col3, col4 = st.columns(4)
+                    
+                    with col1:
+                        st.metric(
+                            "Высокий шум",
+                            f"{len(problematic['high_noise'])}",
+                            help="Каналы с аномально высоким уровнем шума"
+                        )
+                    
+                    with col2:
+                        st.metric(
+                            "Артефакты",
+                            f"{len(problematic['artifacts'])}",
+                            help="Каналы с резкими скачками (артефакты)"
+                        )
+                    
+                    with col3:
+                        st.metric(
+                            "Нулевой сигнал",
+                            f"{len(problematic['zero_signal'])}",
+                            help="Каналы с почти нулевым сигналом"
+                        )
+                    
+                    with col4:
+                        total_problems = (len(problematic['high_noise']) + 
+                                        len(problematic['artifacts']) + 
+                                        len(problematic['zero_signal']) +
+                                        len(problematic['flat_signal']) +
+                                        len(problematic['out_of_range']))
+                        st.metric(
+                            "Всего проблем",
+                            f"{total_problems}",
+                            delta=f"{total_problems}/{len(channel_names)}",
+                            delta_color="inverse"
+                        )
+                    
+                    # Детальный список проблемных каналов
+                    st.markdown("#### Детали проблемных каналов")
+                    
+                    if total_problems > 0:
+                        # Создаем таблицу проблемных каналов
+                        problems_data = []
+                        
+                        for problem_type, channels in problematic.items():
+                            if problem_type not in ['all_channels'] and channels:
+                                for channel in channels:
+                                    problems_data.append({
+                                        'Тип проблемы': problem_type.replace('_', ' ').title(),
+                                        'Канал': channel['channel_name'],
+                                        'Индекс': channel['channel_idx'] + 1,
+                                        'Детали': str(channel)[:100] + '...'
+                                    })
+                        
+                        if problems_data:
+                            problems_df = pd.DataFrame(problems_data)
+                            st.dataframe(problems_df, use_container_width=True)
+                            
+                            # Экспорт списка проблем
+                            csv = problems_df.to_csv(index=False).encode('utf-8')
+                            st.download_button(
+                                label="📥 Скачать список проблемных каналов",
+                                data=csv,
+                                file_name="eeg_problematic_channels.csv",
+                                mime="text/csv",
+                                use_container_width=True
+                            )
+                            
+                            # Визуализация проблемных каналов на карте
+                            st.markdown("#### Расположение проблемных каналов")
+                            
+                            # Создаем простую карту каналов
+                            fig_map, ax = plt.subplots(figsize=(12, 6))
+                            
+                            # Создаем координаты для каналов (упрощенная 2D проекция)
+                            n_channels = len(channel_names)
+                            x_positions = np.arange(n_channels)
+                            y_positions = np.ones(n_channels)
+                            
+                            # Цвета для каналов
+                            colors = ['green'] * n_channels
+                            sizes = [50] * n_channels
+                            
+                            # Отмечаем проблемные каналы
+                            for problem_type, channels in problematic.items():
+                                if problem_type != 'all_channels':
+                                    for channel in channels:
+                                        idx = channel['channel_idx']
+                                        if problem_type == 'high_noise':
+                                            colors[idx] = 'orange'
+                                            sizes[idx] = 100
+                                        elif problem_type == 'artifacts':
+                                            colors[idx] = 'red'
+                                            sizes[idx] = 150
+                                        elif problem_type == 'zero_signal':
+                                            colors[idx] = 'gray'
+                                            sizes[idx] = 75
+                            
+                            # Рисуем точки
+                            scatter = ax.scatter(x_positions, y_positions, s=sizes, c=colors, alpha=0.7)
+                            
+                            # Подписи
+                            ax.set_xticks(x_positions)
+                            ax.set_xticklabels([str(i+1) for i in range(n_channels)], rotation=90, fontsize=8)
+                            ax.set_yticks([])
+                            ax.set_title('Карта проблемных каналов', fontsize=14, fontweight='bold')
+                            
+                            # Легенда
+                            legend_elements = [
+                                plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='green', 
+                                          markersize=10, label='Нормальный'),
+                                plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='orange', 
+                                          markersize=10, label='Высокий шум'),
+                                plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='red', 
+                                          markersize=10, label='Артефакты'),
+                                plt.Line2D([0], [0], marker='o', color='w', markerfacecolor='gray', 
+                                          markersize=10, label='Нулевой сигнал')
+                            ]
+                            ax.legend(handles=legend_elements, loc='upper right')
+                            
+                            plt.tight_layout()
+                            st.pyplot(fig_map)
+                            
+                            # Рекомендации по проблемным каналам
+                            st.markdown("#### Рекомендации по обработке")
+                            
+                            if len(problematic['zero_signal']) > 0:
+                                st.warning(f"**Каналы с нулевым сигналом ({len(problematic['zero_signal'])})**: "
+                                          "Рекомендуется исключить из анализа или проверить подключение электродов.")
+                            
+                            if len(problematic['artifacts']) > 0:
+                                st.warning(f"**Каналы с артефактами ({len(problematic['artifacts'])})**: "
+                                          "Рекомендуется очистить от артефактов с помощью фильтров или интерполяции.")
+                            
+                            if len(problematic['high_noise']) > 0:
+                                st.info(f"**Шумные каналы ({len(problematic['high_noise'])})**: "
+                                       "Рекомендуется дополнительная фильтрация.")
+                            
+                            if total_problems > len(channel_names) * 0.3:
+                                st.error("**ВНИМАНИЕ**: Более 30% каналов имеют проблемы. "
+                                        "Рекомендуется перезапись данных или тщательная предобработка.")
+                        else:
+                            st.success("✅ Проблемные каналы не обнаружены!")
+                    else:
+                        st.success("✅ Отличное качество данных! Проблемные каналы не обнаружены.")
+                    
+                    # Визуализация качества каждого канала
+                    st.markdown("#### Оценка качества каждого канала")
+                    
+                    quality_data = []
+                    for channel_info in problematic['all_channels']:
+                        quality_data.append({
+                            'Канал': channel_info['channel_name'],
+                            'Индекс': channel_info['channel_idx'] + 1,
+                            'Качество (0-1)': channel_info['quality_score'],
+                            'Проблемы': ', '.join(channel_info['issues']) if channel_info['issues'] else 'Нет',
+                            'Стд. отклонение': channel_info['std'],
+                            'Макс. амплитуда': channel_info['max_amplitude']
+                        })
+                    
+                    quality_df = pd.DataFrame(quality_data)
+                    
+                    # Сортировка по качеству
+                    quality_df = quality_df.sort_values('Качество (0-1)')
+                    
+                    # Визуализация качества
+                    fig_quality, ax = plt.subplots(figsize=(12, 8))
+                    bars = ax.barh(quality_df['Канал'], quality_df['Качество (0-1)'], 
+                                  color=plt.cm.RdYlGn(quality_df['Качество (0-1)']))
+                    
+                    ax.set_xlabel('Оценка качества (1 = отлично, 0 = плохо)', fontsize=12)
+                    ax.set_title('Оценка качества по каналам', fontsize=14, fontweight='bold')
+                    ax.set_xlim([0, 1])
+                    ax.grid(axis='x', alpha=0.3)
+                    
+                    # Добавление значений на бары
+                    for bar in bars:
+                        width = bar.get_width()
+                        ax.text(width + 0.01, bar.get_y() + bar.get_height()/2, 
+                               f'{width:.2f}', ha='left', va='center', fontsize=9)
+                    
+                    plt.tight_layout()
+                    st.pyplot(fig_quality)
+                    
+                    # Таблица качества
+                    st.dataframe(quality_df.style.background_gradient(
+                        subset=['Качество (0-1)'], 
+                        cmap='RdYlGn',
+                        vmin=0, vmax=1
+                    ), use_container_width=True, height=400)
+                    
+                else:
+                    st.info("Включите опцию 'Автоматически обнаруживать проблемные каналы' для анализа.")
+            
+            with tab3:
+                st.markdown('<div class="section-title">Сводный отчет по качеству данных</div>', 
+                          unsafe_allow_html=True)
+                
+                # Создание сводного отчета
+                summary = viewer.create_summary_report(data, channel_names)
+                
+                # Основные метрики
+                st.markdown("#### Основные показатели качества")
+                
+                col1, col2, col3, col4 = st.columns(4)
+                
+                with col1:
+                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+                    st.metric(
+                        "Всего каналов",
+                        f"{summary['total_channels']}",
+                        help="Общее количество каналов в данных"
+                    )
+                    st.markdown('</div>', unsafe_allow_html=True)
+                
+                with col2:
+                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+                    st.metric(
+                        "Длительность",
+                        f"{summary['duration_seconds']:.1f} с",
+                        help="Общая длительность записи"
+                    )
+                    st.markdown('</div>', unsafe_allow_html=True)
+                
+                with col3:
+                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+                    st.metric(
+                        "Проблемные каналы",
+                        f"{summary['problematic_channels']['total']}",
+                        delta=f"{summary['problematic_channels']['total']}/{summary['total_channels']}",
+                        delta_color="inverse"
+                    )
+                    st.markdown('</div>', unsafe_allow_html=True)
+                
+                with col4:
+                    st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+                    quality_percent = summary['overall_quality_score'] * 100
+                    st.metric(
+                        "Общее качество",
+                        f"{quality_percent:.1f}%",
+                        help="Средняя оценка качества всех каналов"
+                    )
+                    st.markdown('</div>', unsafe_allow_html=True)
+                
+                # Детали качества
+                st.markdown("#### Распределение качества каналов")
+                
+                quality_counts = summary['channel_quality']
+                fig_dist, ax = plt.subplots(figsize=(10, 6))
+                
+                categories = ['Отлично (≥90%)', 'Хорошо (70-90%)', 'Удовл. (50-70%)', 'Плохо (<50%)']
+                counts = [quality_counts['excellent'], quality_counts['good'], 
+                         quality_counts['fair'], quality_counts['poor']]
+                colors = ['#2ecc71', '#3498db', '#f39c12', '#e74c3c']
+                
+                bars = ax.bar(categories, counts, color=colors, edgecolor='black')
+                
+                ax.set_ylabel('Количество каналов', fontsize=12)
+                ax.set_title('Распределение каналов по качеству', fontsize=14, fontweight='bold')
+                ax.grid(axis='y', alpha=0.3)
+                
+                # Добавление значений на бары
+                for bar, count in zip(bars, counts):
+                    height = bar.get_height()
+                    ax.text(bar.get_x() + bar.get_width()/2, height + 0.5, 
+                           str(count), ha='center', va='bottom', fontsize=12, fontweight='bold')
+                
+                plt.tight_layout()
+                st.pyplot(fig_dist)
+                
+                # Рекомендации
+                st.markdown("#### Рекомендации по обработке данных")
+                
+                recommendations = []
+                
+                if summary['problematic_channels']['zero_signal'] > 0:
+                    recommendations.append({
+                        'Приоритет': 'Высокий',
+                        'Рекомендация': f"Исключить {summary['problematic_channels']['zero_signal']} каналов с нулевым сигналом из анализа",
+                        'Действие': 'Исключение каналов'
+                    })
+                
+                if summary['problematic_channels']['artifacts'] > 0:
+                    recommendations.append({
+                        'Приоритет': 'Высокий',
+                        'Рекомендация': f"Очистить {summary['problematic_channels']['artifacts']} каналов с артефактами",
+                        'Действие': 'Очистка артефактов'
+                    })
+                
+                if summary['problematic_channels']['high_noise'] > 0:
+                    recommendations.append({
+                        'Приоритет': 'Средний',
+                        'Рекомендация': f"Применить фильтрацию к {summary['problematic_channels']['high_noise']} шумным каналам",
+                        'Действие': 'Фильтрация'
+                    })
+                
+                if summary['overall_quality_score'] < 0.7:
+                    recommendations.append({
+                        'Приоритет': 'Высокий',
+                        'Рекомендация': "Общее качество данных ниже рекомендуемого уровня",
+                        'Действие': 'Перезапись/Предобработка'
+                    })
+                
+                if recommendations:
+                    rec_df = pd.DataFrame(recommendations)
+                    st.dataframe(rec_df.style.apply(
+                        lambda x: ['background-color: #ffcccc' if v == 'Высокий' else 
+                                  'background-color: #fff3cd' if v == 'Средний' else 
+                                  '' for v in x], 
+                        subset=['Приоритет']
+                    ), use_container_width=True)
+                    
+                    # Генерация текстового отчета
+                    report_text = f"""
+# ОТЧЕТ О КАЧЕСТВЕ ДАННЫХ ЭЭГ
+
+## Общая информация
+- Всего каналов: {summary['total_channels']}
+- Длительность записи: {summary['duration_seconds']:.1f} с
+- Частота дискретизации: {summary['sampling_rate']} Гц
+- Общая оценка качества: {summary['overall_quality_score']:.2%}
+
+## Проблемные каналы
+- Высокий шум: {summary['problematic_channels']['high_noise']}
+- Артефакты: {summary['problematic_channels']['artifacts']}
+- Нулевой сигнал: {summary['problematic_channels']['zero_signal']}
+- Плоский сигнал: {summary['problematic_channels']['flat_signal']}
+- Вне диапазона: {summary['problematic_channels']['out_of_range']}
+- **Всего проблемных: {summary['problematic_channels']['total']}**
+
+## Распределение качества
+- Отличное (≥90%): {quality_counts['excellent']} каналов
+- Хорошее (70-90%): {quality_counts['good']} каналов
+- Удовлетворительное (50-70%): {quality_counts['fair']} каналов
+- Плохое (<50%): {quality_counts['poor']} каналов
+
+## Рекомендации
+"""
+                    for rec in recommendations:
+                        report_text += f"- **[{rec['Приоритет']}]** {rec['Рекомендация']}\n"
+                    
+                    st.markdown("#### Текстовый отчет")
+                    st.code(report_text, language='markdown')
+                    
+                else:
+                    st.success("✅ Качество данных отличное! Можно переходить к углубленному анализу.")
+                
+                # Кнопки экспорта
+                st.markdown("#### Экспорт результатов")
+                
+                col_export1, col_export2, col_export3 = st.columns(3)
+                
+                with col_export1:
+                    # Экспорт сводного отчета в JSON
+                    report_json = json.dumps(summary, indent=2, ensure_ascii=False, default=str)
+                    st.download_button(
+                        label="📥 Скачать полный отчет (JSON)",
+                        data=report_json,
+                        file_name="eeg_quality_report.json",
+                        mime="application/json",
+                        use_container_width=True
+                    )
+                
+                with col_export2:
+                    # Экспорт статистики в CSV
+                    all_channels_df = pd.DataFrame(summary['detailed_problems']['all_channels'])
+                    csv = all_channels_df.to_csv(index=False).encode('utf-8')
+                    st.download_button(
+                        label="📥 Скачать статистику по каналам (CSV)",
+                        data=csv,
+                        file_name="eeg_channels_statistics.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+                
+                with col_export3:
+                    # Экспорт текстового отчета
+                    if 'report_text' in locals():
+                        st.download_button(
+                            label="📝 Скачать текстовый отчет",
+                            data=report_text,
+                            file_name="eeg_quality_summary.txt",
+                            mime="text/plain",
+                            use_container_width=True
+                        )
+            
+            # Информация о данных
+            with st.expander("📋 Детальная информация о загруженных данных"):
+                col_info1, col_info2 = st.columns(2)
+                
+                with col_info1:
+                    st.markdown("**Общая информация:**")
+                    st.write(f"- Количество отсчетов: {len(data):,}")
+                    st.write(f"- Количество каналов: {len(channel_names)}")
+                    st.write(f"- Частота дискретизации: 100 Гц")
+                    st.write(f"- Длительность: {len(data)/100:.1f} секунд")
+                    st.write(f"- Размер данных: {data.memory_usage().sum()/1024:.1f} КБ")
+                    st.write(f"- Тип данных: {data.dtypes.iloc[0] if len(data.columns) > 0 else 'Не определен'}")
+                    
+                    # Основные статистики
+                    st.markdown("**Основные статистики:**")
+                    if len(data) > 0:
+                        desc = data.describe()
+                        st.write(f"- Минимальное значение: {desc.iloc[3].min():.2f}")
+                        st.write(f"- Максимальное значение: {desc.iloc[7].max():.2f}")
+                        st.write(f"- Среднее значение: {desc.iloc[1].mean():.2f}")
+                        st.write(f"- Стандартное отклонение: {desc.iloc[2].mean():.2f}")
+                
+                with col_info2:
+                    st.markdown("**Список каналов:**")
+                    channels_text = ""
+                    for i, name in enumerate(channel_names):
+                        channels_text += f"{i+1}. {name}\n"
+                    
+                    st.text_area("", channels_text, height=200, disabled=True)
+                    
+                    if len(channel_names) > 20:
+                        st.info(f"Показано 20 из {len(channel_names)} каналов. Используйте прокрутку для просмотра всех.")
+                
+                st.markdown("**Предпросмотр данных:**")
+                preview_cols = st.columns([1, 3])
+                with preview_cols[0]:
+                    preview_rows = st.slider("Количество строк для предпросмотра", 5, 50, 10)
+                
+                with preview_cols[1]:
+                    st.dataframe(data.head(preview_rows), use_container_width=True)
+                
+                # Кнопка скачивания сырых данных
+                raw_csv = data.to_csv(index=False).encode('utf-8')
+                st.download_button(
+                    label="📥 Скачать обработанные данные (CSV)",
+                    data=raw_csv,
+                    file_name="eeg_processed_data.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
+        
+        except Exception as e:
+            st.error(f"Ошибка при обработке данных: {e}")
+            st.exception(e)
+    
+    else:
+        st.info("👈 Загрузите CSV файл с данными ЭЭГ в боковой панели для начала просмотра.")
+        
+        # Пример формата данных
+        st.markdown("""
+        <div class="info-box">
+        <h4>Ожидаемый формат CSV файла:</h4>
+        <ul>
+            <li>Каждый столбец представляет один канал ЭЭГ</li>
+            <li>Названия каналов в первой строке (заголовки)</li>
+            <li>Каждая строка - отсчеты во времени</li>
+            <li>Частота дискретизации: 100 Гц</li>
+            <li>Пример названий каналов: Fc5., Fc3., Fc1., Fcz., и т.д.</li>
+        </ul>
+        
+        <h4>Пример структуры данных:</h4>
+        <pre>
+Fc5.,Fc3.,Fc1.,Fcz.,Fc2.,Fc4.,Fc6.,C5..
+0.12,0.08,0.05,0.03,0.06,0.09,0.11,0.07
+0.14,0.09,0.06,0.04,0.07,0.10,0.13,0.08
+0.11,0.07,0.04,0.02,0.05,0.08,0.10,0.06
+...
+        </pre>
+        </div>
+        """, unsafe_allow_html=True)
 
 
 def read_csv_safely(file_object, max_rows_to_check=5):
@@ -1169,25 +1917,11 @@ def visualize_channels_range_results(results):
             st.info("Нет данных для сводного отчета.")
 
 
-def main():
-    """Основная функция веб-приложения"""
-    
-    # Заголовок
+def show_data_analysis():
+    """Основной интерфейс анализа данных"""
     st.markdown('<h1 class="main-header">Анализ ЭЭГ для определения когнитивных показателей</h1>', 
                 unsafe_allow_html=True)
     
-    # Главное меню - выбор между анализом и справкой
-    menu_option = st.sidebar.radio(
-        "Навигация",
-        ["Анализ данных", "Теоретическая справка"],
-        index=0
-    )
-    
-    if menu_option == "Теоретическая справка":
-        show_help_section()
-        return
-    
-    # Основной интерфейс анализа
     st.markdown("""
     <div class="info-box">
     <h3 style="font-weight: 600; color: #2c3e50; margin-bottom: 0.8rem;">Инструкция по использованию:</h3>
@@ -1202,114 +1936,107 @@ def main():
     
     # Боковая панель для загрузки файлов
     with st.sidebar:
-        if menu_option == "Анализ данных":
-            st.markdown("### Загрузка данных")
+        st.markdown("### Загрузка данных")
+        
+        st.markdown("**Состояние: открытые глаза**")
+        open_eyes_file = st.file_uploader(
+            "CSV файл (открытые глаза)",
+            type=['csv'],
+            key='open_eyes',
+            label_visibility="collapsed"
+        )
+        
+        st.markdown("**Состояние: закрытые глаза**")
+        closed_eyes_file = st.file_uploader(
+            "CSV файл (закрытые глаза)",
+            type=['csv'],
+            key='closed_eyes',
+            label_visibility="collapsed"
+        )
+        
+        st.markdown("---")
+        st.markdown("### Параметры анализа")
+        
+        # Инициализируем переменные для количества каналов
+        open_channels = 0
+        closed_channels = 0
+        max_channel = 0
+        
+        # Если файлы загружены, пытаемся определить количество каналов
+        if open_eyes_file is not None and closed_eyes_file is not None:
+            try:
+                # Используем безопасное чтение для определения структуры
+                open_preview = read_csv_safely(open_eyes_file)
+                open_channels = len(open_preview.columns)
+                
+                closed_preview = read_csv_safely(closed_eyes_file)
+                closed_channels = len(closed_preview.columns)
+                
+                # Берем минимальное количество каналов из двух файлов
+                max_channel = min(open_channels, closed_channels)
+                
+                if max_channel > 0:
+                    st.info(f"Доступно каналов: **{max_channel}**\n"
+                           f"(открытые глаза: {open_channels}, закрытые глаза: {closed_channels})")
+                    
+                    # Проверка совпадения количества каналов
+                    if open_channels != closed_channels:
+                        st.warning("⚠️ Количество каналов в файлах не совпадает!")
+                        st.warning(f"Будет использовано минимальное количество: {max_channel}")
+                
+            except Exception as e:
+                st.error(f"Ошибка при чтении файлов: {e}")
+                max_channel = 0
+        elif open_eyes_file is not None:
+            try:
+                open_preview = read_csv_safely(open_eyes_file)
+                open_channels = len(open_preview.columns)
+                max_channel = open_channels
+                st.info(f"В файле с открытыми глазами: **{open_channels}** каналов")
+            except Exception as e:
+                st.error(f"Ошибка при чтении файла: {e}")
+        elif closed_eyes_file is not None:
+            try:
+                closed_preview = read_csv_safely(closed_eyes_file)
+                closed_channels = len(closed_preview.columns)
+                max_channel = closed_channels
+                st.info(f"В файле с закрытыми глазами: **{closed_channels}** каналов")
+            except Exception as e:
+                st.error(f"Ошибка при чтении файла: {e}")
+        
+        # Единственный вариант - анализ диапазона каналов
+        if max_channel > 0:
+            st.info(f"Выберите диапазон каналов для анализа (от 1 до {max_channel}):")
             
-            st.markdown("**Состояние: открытые глаза**")
-            open_eyes_file = st.file_uploader(
-                "CSV файл (открытые глаза)",
-                type=['csv'],
-                key='open_eyes',
-                label_visibility="collapsed"
+            # Используем range slider с двумя ручками
+            channel_range = st.slider(
+                "Диапазон каналов",
+                min_value=1,
+                max_value=max_channel,
+                value=(1, min(max_channel, 10)),  # Кортеж для диапазона
+                help="Перемещайте обе ручки для выбора диапазона каналов"
             )
             
-            st.markdown("**Состояние: закрытые глаза**")
-            closed_eyes_file = st.file_uploader(
-                "CSV файл (закрытые глаза)",
-                type=['csv'],
-                key='closed_eyes',
-                label_visibility="collapsed"
-            )
+            start_channel, end_channel = channel_range
             
-            st.markdown("---")
-            st.markdown("### Параметры анализа")
-            
-            # Инициализируем переменные для количества каналов
-            open_channels = 0
-            closed_channels = 0
-            max_channel = 0
-            
-            # Если файлы загружены, пытаемся определить количество каналов
-            if open_eyes_file is not None and closed_eyes_file is not None:
-                try:
-                    # Используем безопасное чтение для определения структуры
-                    open_preview = read_csv_safely(open_eyes_file)
-                    open_channels = len(open_preview.columns)
-                    
-                    closed_preview = read_csv_safely(closed_eyes_file)
-                    closed_channels = len(closed_preview.columns)
-                    
-                    # Берем минимальное количество каналов из двух файлов
-                    max_channel = min(open_channels, closed_channels)
-                    
-                    if max_channel > 0:
-                        st.info(f"Доступно каналов: **{max_channel}**\n"
-                               f"(открытые глаза: {open_channels}, закрытые глаза: {closed_channels})")
-                        
-                        # Проверка совпадения количества каналов
-                        if open_channels != closed_channels:
-                            st.warning("⚠️ Количество каналов в файлах не совпадает!")
-                            st.warning(f"Будет использовано минимальное количество: {max_channel}")
-                    
-                except Exception as e:
-                    st.error(f"Ошибка при чтении файлов: {e}")
-                    max_channel = 0
-            elif open_eyes_file is not None:
-                try:
-                    open_preview = read_csv_safely(open_eyes_file)
-                    open_channels = len(open_preview.columns)
-                    max_channel = open_channels
-                    st.info(f"В файле с открытыми глазами: **{open_channels}** каналов")
-                except Exception as e:
-                    st.error(f"Ошибка при чтении файла: {e}")
-            elif closed_eyes_file is not None:
-                try:
-                    closed_preview = read_csv_safely(closed_eyes_file)
-                    closed_channels = len(closed_preview.columns)
-                    max_channel = closed_channels
-                    st.info(f"В файле с закрытыми глазами: **{closed_channels}** каналов")
-                except Exception as e:
-                    st.error(f"Ошибка при чтении файла: {e}")
-            
-            # Единственный вариант - анализ диапазона каналов
-            if max_channel > 0:
-                st.info(f"Выберите диапазон каналов для анализа (от 1 до {max_channel}):")
-                
-                # Используем range slider с двумя ручками
-                channel_range = st.slider(
-                    "Диапазон каналов",
-                    min_value=1,
-                    max_value=max_channel,
-                    value=(1, min(max_channel, 10)),  # Кортеж для диапазона
-                    help="Перемещайте обе ручки для выбора диапазона каналов"
-                )
-                
-                start_channel, end_channel = channel_range
-                
-                # Проверяем, что диапазон минимум 1 канал
-                if end_channel - start_channel < 0:
-                    st.error("Диапазон должен содержать минимум 1 канал!")
-                    st.info("Раздвиньте ползунки так, чтобы между ними был хотя бы 1 канал")
-                    channel_range_valid = False
-                else:
-                    channel_range_valid = True
-                    channels_to_analyze = end_channel - start_channel + 1
-                    st.success(f"Будут проанализированы каналы с {start_channel} по {end_channel} (всего {channels_to_analyze} каналов)")
-            else:
-                channel_range = (1, 1)
+            # Проверяем, что диапазон минимум 1 канал
+            if end_channel - start_channel < 0:
+                st.error("Диапазон должен содержать минимум 1 канал!")
+                st.info("Раздвиньте ползунки так, чтобы между ними был хотя бы 1 канал")
                 channel_range_valid = False
-                st.warning("Сначала загрузите файлы")
-            
-            analyze_button = st.button("Начать анализ", type="primary", use_container_width=True)
+            else:
+                channel_range_valid = True
+                channels_to_analyze = end_channel - start_channel + 1
+                st.success(f"Будут проанализированы каналы с {start_channel} по {end_channel} (всего {channels_to_analyze} каналов)")
         else:
-            analyze_button = False
-            open_eyes_file = None
-            closed_eyes_file = None
             channel_range = (1, 1)
             channel_range_valid = False
+            st.warning("Сначала загрузите файлы")
+        
+        analyze_button = st.button("Начать анализ", type="primary", use_container_width=True, key="analyze_button")
     
     # Основная область
-    if menu_option == "Анализ данных" and open_eyes_file is not None and closed_eyes_file is not None:
+    if open_eyes_file is not None and closed_eyes_file is not None:
         # Загрузка данных (сбрасываем указатели файлов)
         try:
             open_eyes_file.seek(0)
@@ -1472,7 +2199,7 @@ def main():
         # Кнопка очистки
         col1, col2, col3 = st.columns([1, 1, 1])
         with col2:
-            if st.button("Очистить результаты", use_container_width=True):
+            if st.button("Очистить результаты", use_container_width=True, key="clear_results"):
                 if 'analysis_results' in st.session_state:
                     del st.session_state['analysis_results']
                 if 'analysis_type' in st.session_state:
@@ -1485,8 +2212,63 @@ def main():
                     del st.session_state['closed_data']
                 st.rerun()
     
-    elif menu_option == "Анализ данных":
-        st.info("Загрузите CSV файлы в боковой панели для начала анализа.")
+    elif open_eyes_file is not None or closed_eyes_file is not None:
+        st.info("Загрузите оба CSV файла (открытые и закрытые глаза) для начала анализа.")
+    else:
+        st.info("👈 Загрузите CSV файлы в боковой панели для начала анализа.")
+
+
+def main():
+    """Основная функция веб-приложения"""
+    
+    # Заголовок приложения
+    st.sidebar.markdown("""
+    <div style="text-align: center; padding: 1rem 0; border-bottom: 2px solid #34495e; margin-bottom: 1rem;">
+    <h2 style="color: #2c3e50; margin: 0;">🧠 EEG Analyzer</h2>
+    <p style="color: #7f8c8d; font-size: 0.9rem; margin: 0.5rem 0 0 0;">Многоканальный анализ ЭЭГ</p>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Главное меню - выбор между анализом и справкой
+    menu_option = st.sidebar.radio(
+        "Навигация",
+        [
+            "📊 Анализ данных", 
+            "👁️ Просмотр всех каналов",
+            "📚 Теоретическая справка"
+        ],
+        index=0
+    )
+    
+    st.sidebar.markdown("---")
+    
+    # Информация о системе
+    st.sidebar.markdown("""
+    <div style="padding: 1rem; background-color: #f8f9fa; border-radius: 5px; margin-top: 2rem;">
+    <h4 style="color: #2c3e50; margin-bottom: 0.5rem;">ℹ️ О системе</h4>
+    <p style="color: #7f8c8d; font-size: 0.85rem; margin: 0;">
+    Система анализа ЭЭГ для определения когнитивных показателей. 
+    Поддерживает многоканальные данные (до 64 каналов) и различные методы анализа.
+    </p>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Ссылки
+    st.sidebar.markdown("""
+    <div style="margin-top: 1rem;">
+    <a href="https://github.com/IDswamp/EEG_analyzer" target="_blank" style="text-decoration: none; color: #34495e; display: block; padding: 0.5rem; border: 1px solid #dee2e6; border-radius: 5px; text-align: center; margin-bottom: 0.5rem;">
+    📁 GitHub репозиторий
+    </a>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    # Выбор соответствующего раздела
+    if menu_option == "📚 Теоретическая справка":
+        show_help_section()
+    elif menu_option == "👁️ Просмотр всех каналов":
+        show_all_channels_viewer()
+    else:  # "📊 Анализ данных"
+        show_data_analysis()
 
 
 if __name__ == "__main__":
