@@ -160,6 +160,166 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
+class AmplitudeAnalyzer:
+    """Класс для анализа амплитудных характеристик"""
+    
+    def __init__(self, sampling_rate=100):
+        self.sampling_rate = sampling_rate
+    
+    def analyze_selected_region(self, data, channel_names, start_time, end_time, normalize=True):
+        """
+        Анализ амплитудных характеристик в выбранном временном окне
+        
+        Parameters:
+        -----------
+        data : pd.DataFrame
+            Данные ЭЭГ
+        channel_names : list
+            Список имен каналов
+        start_time, end_time : float
+            Начальное и конечное время выделенной области (в секундах)
+        normalize : bool
+            Нормализовать ли сигналы
+            
+        Returns:
+        --------
+        dict
+            Результаты анализа амплитуд
+        """
+        # Преобразуем время в индексы
+        start_idx = int(start_time * self.sampling_rate)
+        end_idx = int(end_time * self.sampling_rate)
+        
+        # Ограничиваем индексы
+        start_idx = max(0, start_idx)
+        end_idx = min(len(data), end_idx)
+        
+        if start_idx >= end_idx:
+            return None
+        
+        results = {
+            'time_range': (start_time, end_time),
+            'duration': end_time - start_time,
+            'samples_count': end_idx - start_idx,
+            'channels': {}
+        }
+        
+        for channel in channel_names:
+            if channel not in data.columns:
+                continue
+                
+            # Извлекаем данные для выбранного интервала
+            signal_segment = data[channel].iloc[start_idx:end_idx].values
+            
+            # Нормализация при необходимости
+            if normalize:
+                signal_segment = (signal_segment - np.mean(signal_segment)) / (np.std(signal_segment) + 1e-10)
+            
+            # Вычисляем амплитудные характеристики
+            stats = {
+                'mean': float(np.mean(signal_segment)),
+                'std': float(np.std(signal_segment)),
+                'max': float(np.max(signal_segment)),
+                'min': float(np.min(signal_segment)),
+                'range': float(np.ptp(signal_segment)),
+                'rms': float(np.sqrt(np.mean(signal_segment**2))),
+                'peak_to_peak': float(np.max(signal_segment) - np.min(signal_segment)),
+                'skewness': float(pd.Series(signal_segment).skew()),
+                'kurtosis': float(pd.Series(signal_segment).kurtosis()),
+                'variance': float(np.var(signal_segment))
+            }
+            
+            results['channels'][channel] = stats
+        
+        return results
+    
+    def create_amplitude_summary_plot(self, results, channel_names):
+        """
+        Создание визуализации результатов анализа амплитуд
+        
+        Parameters:
+        -----------
+        results : dict
+            Результаты анализа
+        channel_names : list
+            Список имен каналов
+            
+        Returns:
+        --------
+        plotly.graph_objects.Figure
+            График с результатами
+        """
+        if not results:
+            return None
+        
+        # Подготавливаем данные для визуализации
+        metrics = ['mean', 'std', 'max', 'min', 'range', 'rms']
+        metrics_labels = ['Среднее', 'Стд. отклонение', 'Максимум', 'Минимум', 'Размах', 'СКЗ']
+        
+        # Создаем подграфики
+        fig = make_subplots(
+            rows=2, cols=3,
+            subplot_titles=metrics_labels,
+            vertical_spacing=0.15,
+            horizontal_spacing=0.1
+        )
+        
+        colors = px.colors.qualitative.Set3
+        
+        for i, (metric, label) in enumerate(zip(metrics, metrics_labels)):
+            row = i // 3 + 1
+            col = i % 3 + 1
+            
+            values = []
+            valid_channels = []
+            
+            for channel in channel_names:
+                if channel in results['channels']:
+                    values.append(results['channels'][channel][metric])
+                    valid_channels.append(channel)
+            
+            if values:
+                fig.add_trace(
+                    go.Bar(
+                        x=valid_channels,
+                        y=values,
+                        name=label,
+                        marker_color=colors[i % len(colors)],
+                        text=[f'{v:.3f}' for v in values],
+                        textposition='auto',
+                        showlegend=False
+                    ),
+                    row=row, col=col
+                )
+            
+            # Настройка осей
+            fig.update_xaxes(
+                title_text="Каналы",
+                tickangle=45,
+                tickfont=dict(size=8),
+                row=row, col=col
+            )
+            
+            fig.update_yaxes(
+                title_text=label,
+                row=row, col=col
+            )
+        
+        # Обновление макета
+        fig.update_layout(
+            title=dict(
+                text=f"Амплитудные характеристики в интервале {results['time_range'][0]:.2f}-{results['time_range'][1]:.2f} с",
+                x=0.5,
+                font=dict(size=14)
+            ),
+            height=700,
+            showlegend=False,
+            hovermode='closest'
+        )
+        
+        return fig
+
+
 class InteractiveEEGViewer:
     """Класс для интерактивной визуализации всех каналов ЭЭГ с использованием Plotly"""
     
@@ -1349,7 +1509,6 @@ def show_help_section():
         - Симметрия между левым и правым полушариями
         """)
 
-
 def show_interactive_viewer():
     """Интерфейс для интерактивного просмотра всех каналов ЭЭГ"""
     
@@ -1681,68 +1840,89 @@ def show_interactive_viewer():
                     with col1:
                         if st.button("Анализ амплитудных характеристик", use_container_width=True, 
                                    key="amplitude_analysis"):
-                            # Сохраняем состояние, что пользователь хочет проанализировать амплитуды
-                            st.session_state.analyze_amplitudes = True
-                            st.info("Выделите область на графике для анализа амплитуд. После выделения нажмите 'Показать результаты анализа'.")
+                            # Устанавливаем флаг, что нужно показать анализ амплитуд
+                            st.session_state.show_amplitude_analysis = True
+                        
+                        # Показываем анализ амплитуд только если была нажата кнопка
+                        if st.session_state.get('show_amplitude_analysis', False):
+                            st.markdown("### Анализ амплитудных характеристик")
                             
-                            # Добавляем кнопку для показа результатов
-                            if st.button("Показать результаты анализа амплитуд", 
-                                       key="show_amplitude_results"):
-                                
-                                # Здесь можно добавить реальный анализ
-                                # Для демонстрации покажем статистику по всем каналам
-                                st.markdown("### Результаты анализа амплитудных характеристик")
-                                
-                                # Создаем DataFrame с амплитудными характеристиками
-                                amplitude_stats = []
-                                for channel in channel_names[:20]:  # Ограничиваем 20 каналами для скорости
-                                    signal = data[channel].values
-                                    amplitude_stats.append({
-                                        'Канал': channel,
-                                        'Средняя амплитуда': np.mean(signal),
-                                        'Стандартное отклонение': np.std(signal),
-                                        'Максимальная амплитуда': np.max(signal),
-                                        'Минимальная амплитуда': np.min(signal),
-                                        'Размах': np.ptp(signal),
-                                        'Асимметрия': pd.Series(signal).skew(),
-                                        'Эксцесс': pd.Series(signal).kurtosis()
-                                    })
-                                
-                                df_amplitude = pd.DataFrame(amplitude_stats)
-                                st.dataframe(df_amplitude, use_container_width=True)
-                                
-                                # Визуализация
-                                fig_amp = go.Figure()
-                                
-                                fig_amp.add_trace(go.Bar(
-                                    x=df_amplitude['Канал'],
-                                    y=df_amplitude['Стандартное отклонение'],
-                                    name='Стандартное отклонение',
-                                    marker_color='indianred'
-                                ))
-                                
-                                fig_amp.add_trace(go.Scatter(
-                                    x=df_amplitude['Канал'],
-                                    y=df_amplitude['Размах'],
-                                    name='Размах амплитуд',
-                                    mode='lines+markers',
-                                    yaxis='y2'
-                                ))
-                                
-                                fig_amp.update_layout(
-                                    title='Амплитудные характеристики каналов',
-                                    xaxis=dict(title='Каналы', tickangle=45),
-                                    yaxis=dict(title='Стандартное отклонение'),
-                                    yaxis2=dict(
-                                        title='Размах амплитуд',
-                                        overlaying='y',
-                                        side='right'
-                                    ),
-                                    height=400,
-                                    showlegend=True
-                                )
-                                
-                                st.plotly_chart(fig_amp, use_container_width=True)
+                            # Создаем анализатор амплитуд
+                            amplitude_analyzer = AmplitudeAnalyzer(sampling_rate=100)
+                            
+                            # Выбор временного интервала
+                            max_time = len(data) / 100
+                            time_range = st.slider(
+                                "Выберите временной интервал (секунды)",
+                                min_value=0.0,
+                                max_value=float(max_time),
+                                value=(0.0, min(2.0, max_time)),
+                                step=0.1,
+                                key="amplitude_time_range"
+                            )
+                            
+                            # Выбор каналов для анализа
+                            selected_channels = st.multiselect(
+                                "Выберите каналы для анализа",
+                                channel_names,
+                                default=channel_names[:10] if len(channel_names) > 10 else channel_names,
+                                key="amplitude_channels_select"
+                            )
+                            
+                            if st.button("Выполнить анализ амплитуд", key="run_amplitude_analysis"):
+                                with st.spinner("Выполняется анализ амплитуд..."):
+                                    # Анализ выбранного интервала
+                                    results = amplitude_analyzer.analyze_selected_region(
+                                        data, selected_channels, time_range[0], time_range[1], normalize=True
+                                    )
+                                    
+                                    if results:
+                                        # Визуализация результатов
+                                        st.markdown(f"#### Амплитудные характеристики в интервале {time_range[0]:.2f}-{time_range[1]:.2f} с")
+                                        
+                                        fig_amplitude = amplitude_analyzer.create_amplitude_summary_plot(
+                                            results, selected_channels
+                                        )
+                                        
+                                        if fig_amplitude:
+                                            st.plotly_chart(fig_amplitude, use_container_width=True)
+                                        
+                                        # Таблица с детальной статистикой
+                                        st.markdown("#### Детальная статистика по каналам")
+                                        
+                                        # Создаем DataFrame для отображения
+                                        stats_data = []
+                                        for channel in selected_channels:
+                                            if channel in results['channels']:
+                                                stats = results['channels'][channel]
+                                                stats_data.append({
+                                                    'Канал': channel,
+                                                    'Среднее': f"{stats['mean']:.4f}",
+                                                    'Стд. отклонение': f"{stats['std']:.4f}",
+                                                    'Максимум': f"{stats['max']:.4f}",
+                                                    'Минимум': f"{stats['min']:.4f}",
+                                                    'Размах': f"{stats['range']:.4f}",
+                                                    'СКЗ (RMS)': f"{stats['rms']:.4f}",
+                                                    'Асимметрия': f"{stats['skewness']:.4f}",
+                                                    'Эксцесс': f"{stats['kurtosis']:.4f}",
+                                                    'Дисперсия': f"{stats['variance']:.4f}"
+                                                })
+                                        
+                                        if stats_data:
+                                            df_stats = pd.DataFrame(stats_data)
+                                            st.dataframe(df_stats, use_container_width=True)
+                                            
+                                            # Экспорт результатов
+                                            csv_stats = df_stats.to_csv(index=False).encode('utf-8')
+                                            st.download_button(
+                                                label="Скачать статистику как CSV",
+                                                data=csv_stats,
+                                                file_name="amplitude_statistics.csv",
+                                                mime="text/csv",
+                                                key="download_amplitude_stats"
+                                            )
+                                    else:
+                                        st.error("Не удалось выполнить анализ. Проверьте выбранный временной интервал.")
                     
                     with col2:
                         if st.button("Сравнение выбранных каналов", use_container_width=True,
@@ -1795,6 +1975,12 @@ def show_interactive_viewer():
                     with col3:
                         if st.button("Корреляционный анализ", use_container_width=True, 
                                    key="correlation_analysis"):
+                            # Устанавливаем флаг для корреляционного анализа
+                            st.session_state.show_correlation_analysis = True
+                        
+                        if st.session_state.get('show_correlation_analysis', False):
+                            st.markdown("### Корреляционный анализ каналов ЭЭГ")
+                            
                             # Вычисляем корреляционную матрицу
                             corr_matrix = data.corr()
                             
@@ -1816,6 +2002,28 @@ def show_interactive_viewer():
                             )
                             
                             st.plotly_chart(fig_corr, use_container_width=True)
+                            
+                            # Анализ наиболее коррелированных пар
+                            st.markdown("#### Наиболее коррелированные пары каналов")
+                            
+                            # Находим пары с высокой корреляцией (исключая диагональ)
+                            correlations = []
+                            for i in range(len(channel_names)):
+                                for j in range(i+1, len(channel_names)):
+                                    corr = corr_matrix.iloc[i, j]
+                                    if abs(corr) > 0.7:  # Порог высокой корреляции
+                                        correlations.append({
+                                            'Канал 1': channel_names[i],
+                                            'Канал 2': channel_names[j],
+                                            'Корреляция': corr
+                                        })
+                            
+                            if correlations:
+                                df_corr_pairs = pd.DataFrame(correlations)
+                                df_corr_pairs = df_corr_pairs.sort_values('Корреляция', ascending=False)
+                                st.dataframe(df_corr_pairs, use_container_width=True)
+                            else:
+                                st.info("Нет пар каналов с корреляцией > 0.7")
                     
                     # Анализ частотных характеристик
                     st.markdown("### Анализ частотных характеристик")
@@ -2745,7 +2953,7 @@ def show_data_analysis():
                           f"Будет проанализировано только {max_channel} каналов.")
             
             # Показ предпросмотра данных
-            with st.expander("Предпросмотр данных и информация о каналах"):
+            with st.expander("Предпросмотр данных и информация о каналам"):
                 col1, col2 = st.columns(2)
                 with col1:
                     st.write("**Открытые глаза:**")
